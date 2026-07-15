@@ -98,3 +98,73 @@ class BillItem(Base):
     line_total_paise = Column(Integer, nullable=False)
 
     bill = relationship("Bill", back_populates="items")
+
+
+class KhataAccount(Base):
+    """One credit ledger account per customer. Balance is what the customer
+    OWES the shop (positive = they owe money)."""
+    __tablename__ = "khata_accounts"
+
+    id = Column(Integer, primary_key=True)
+    customer_name = Column(String(128), unique=True, nullable=False, index=True)
+    balance_paise = Column(Integer, nullable=False, default=0)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class KhataTransaction(Base):
+    """Append-only audit trail for every charge/payment against a khata
+    account, so a balance can always be reconstructed/reconciled."""
+    __tablename__ = "khata_transactions"
+
+    id = Column(Integer, primary_key=True)
+    account_id = Column(Integer, ForeignKey("khata_accounts.id"), nullable=False)
+    txn_type = Column(String(16), nullable=False)  # "charge" | "payment"
+    amount_paise = Column(Integer, nullable=False)
+    ref_bill_id = Column(Integer, ForeignKey("bills.id"), nullable=True)
+    note = Column(String(256), nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class StockLedgerEntry(Base):
+    """Append-only audit trail for every stock movement, independent of the
+    products.stock_qty running total. Lets us reconcile stock discrepancies
+    and debug concurrency issues after the fact."""
+    __tablename__ = "stock_ledger"
+
+    id = Column(Integer, primary_key=True)
+    sku = Column(String(64), nullable=False, index=True)
+    delta_qty = Column(Float, nullable=False)  # positive = stock in, negative = stock out
+    reason = Column(String(32), nullable=False)  # "receive" | "sale" | "correction"
+    ref_bill_id = Column(Integer, ForeignKey("bills.id"), nullable=True)
+    note = Column(String(256), nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class OwnerPreference(Base):
+    """Durable owner preferences (default payment mode, preferred brand,
+    shop name/GSTIN for invoices). Lives outside conversation context —
+    read via a tool call at the start of every session so it survives
+    a `/new chat`."""
+    __tablename__ = "owner_preferences"
+
+    key = Column(String(64), primary_key=True)
+    value = Column(String(256), nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ProcessedMessage(Base):
+    """Idempotency guard for Telegram update redelivery. Any tool call that
+    must not run twice (finalize_bill, settle_khata) is keyed off the
+    Telegram update_id via idempotency_key on the target row, and this
+    table records the outcome so retries return the cached result instead
+    of re-executing."""
+    __tablename__ = "processed_messages"
+
+    telegram_update_id = Column(String(64), primary_key=True)
+    result_summary = Column(String(512), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
