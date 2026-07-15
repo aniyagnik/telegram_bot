@@ -7,6 +7,8 @@ These functions are the ONLY place stock_qty is ever written outside of
 billing.finalize_bill, and every write goes through StockLedgerEntry so
 there's an audit trail independent of the running total.
 """
+from sqlalchemy import update
+
 from src.db.models import Product, StockLedgerEntry, UnitType
 from src.db.session import get_session
 
@@ -67,7 +69,22 @@ def receive_stock(
             if sell_price_rupees is not None:
                 product.sell_price_paise = round(sell_price_rupees * 100)
 
-        product.stock_qty += qty
+        if product.id is not None:
+            # Flush any pending price-field edits made above BEFORE the raw
+            # atomic UPDATE below, and BEFORE the refresh() after it —
+            # otherwise refresh() would reload from DB and silently discard
+            # those in-memory changes since they were never persisted.
+            session.flush()
+            # Atomic increment, mirroring finalize_bill's atomic decrement.
+            # A plain `product.stock_qty += qty` here would read a
+            # possibly-stale value in Python and overwrite whatever a
+            # concurrent finalize_bill decrement just committed (classic
+            # lost-update) — this UPDATE...SET x = x + qty is computed by
+            # the DB from the live row, so it can't lose a concurrent write.
+            session.execute(
+                update(Product).where(Product.sku == sku).values(stock_qty=Product.stock_qty + qty)
+            )
+            session.refresh(product)
         session.add(StockLedgerEntry(sku=sku, delta_qty=qty, reason="receive"))
         session.flush()
 
