@@ -59,11 +59,14 @@ def add_item_to_bill(bill_id: int, sku: str, qty: float) -> dict:
         if existing:
             existing.qty = new_qty
         else:
-            existing = BillItem(bill_id=bill.id, sku=sku, name_snapshot=product.name, qty=new_qty,
+            existing = BillItem(sku=sku, name_snapshot=product.name, qty=new_qty,
                                  unit_price_paise=product.sell_price_paise,
                                  gst_slab_percent=product.gst_slab_percent,
                                  line_subtotal_paise=0, cgst_paise=0, sgst_paise=0, line_total_paise=0)
-            session.add(existing)
+            # Append to the relationship (not session.add + manual bill_id) so
+            # the already-loaded bill.items collection reflects the new row
+            # immediately — otherwise _preview below would read a stale list.
+            bill.items.append(existing)
 
         existing.line_subtotal_paise = tax.line_subtotal_paise
         existing.cgst_paise = tax.cgst_paise
@@ -79,7 +82,7 @@ def remove_item_from_bill(bill_id: int, sku: str) -> dict:
         existing = next((i for i in bill.items if i.sku == sku), None)
         if existing is None:
             raise BillingError(f"'{sku}' is not on bill {bill_id}.")
-        session.delete(existing)
+        bill.items.remove(existing)  # cascade="all, delete-orphan" deletes the row
         session.flush()
         return _preview(session, bill)
 
