@@ -1,0 +1,164 @@
+"""
+Tool registry — the ONLY place that translates between Anthropic's
+tool-use JSON schema and our skill functions. This is deliberately a flat
+list of small, verb-named tools (not one big "run_store" tool) so the
+model composes them itself instead of us hardcoding an intent router.
+"""
+from src.tools import analytics, billing, billing_finalize, documents_deck
+from src.tools import documents_invoice, inventory, khata, preferences
+
+TOOLS = [
+    {
+        "name": "get_stock",
+        "description": "Look up current stock for a product by name or SKU substring (fuzzy match). Use before adding anything to a bill or answering 'how much X is left'.",
+        "input_schema": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "Product name or SKU fragment, e.g. 'sugar' or 'MAGGI'"},
+        }, "required": ["query"]},
+    },
+    {
+        "name": "get_low_stock",
+        "description": "List all products at or below their reorder level. Use for 'what's running out?'.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "receive_stock",
+        "description": "Record stock coming in. If the SKU is new, you MUST supply name, unit_type, gst_slab_percent, hsn_code (ask the owner if any are missing rather than guessing).",
+        "input_schema": {"type": "object", "properties": {
+            "sku": {"type": "string"},
+            "qty": {"type": "number"},
+            "cost_price_rupees": {"type": "number"},
+            "name": {"type": "string"},
+            "unit_type": {"type": "string", "enum": ["kg", "g", "litre", "ml", "packet", "dozen", "piece"]},
+            "mrp_rupees": {"type": "number"},
+            "sell_price_rupees": {"type": "number"},
+            "hsn_code": {"type": "string"},
+            "gst_slab_percent": {"type": "number"},
+            "reorder_level": {"type": "number"},
+        }, "required": ["sku", "qty", "cost_price_rupees"]},
+    },
+    {
+        "name": "start_bill",
+        "description": "Begin a new draft bill. Call this once at the start of 'make a bill: ...'.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "add_item_to_bill",
+        "description": "Add (or increment) a line item on a draft bill. Rejects if requested qty exceeds current stock.",
+        "input_schema": {"type": "object", "properties": {
+            "bill_id": {"type": "integer"}, "sku": {"type": "string"}, "qty": {"type": "number"},
+        }, "required": ["bill_id", "sku", "qty"]},
+    },
+    {
+        "name": "remove_item_from_bill",
+        "description": "Remove a line item entirely from a draft bill (e.g. 'drop the butter').",
+        "input_schema": {"type": "object", "properties": {
+            "bill_id": {"type": "integer"}, "sku": {"type": "string"},
+        }, "required": ["bill_id", "sku"]},
+    },
+    {
+        "name": "edit_item_qty",
+        "description": "Change the quantity of an existing line item (e.g. 'make it 6 Maggi').",
+        "input_schema": {"type": "object", "properties": {
+            "bill_id": {"type": "integer"}, "sku": {"type": "string"}, "new_qty": {"type": "number"},
+        }, "required": ["bill_id", "sku", "new_qty"]},
+    },
+    {
+        "name": "preview_bill",
+        "description": "Show current draft bill contents and running GST-inclusive total.",
+        "input_schema": {"type": "object", "properties": {"bill_id": {"type": "integer"}}, "required": ["bill_id"]},
+    },
+    {
+        "name": "finalize_bill",
+        "description": "Finalize a draft bill: atomically decrements stock, computes final GST breakup, and locks in payment. ALWAYS pass idempotency_key (use the incoming Telegram update id) so a redelivered message can't double-bill.",
+        "input_schema": {"type": "object", "properties": {
+            "bill_id": {"type": "integer"},
+            "payment_mode": {"type": "string", "enum": ["cash", "upi", "card"]},
+            "payment_ref": {"type": "string"},
+            "idempotency_key": {"type": "string"},
+        }, "required": ["bill_id", "payment_mode", "idempotency_key"]},
+    },
+    {
+        "name": "charge_khata",
+        "description": "Put an amount on a customer's credit tab (khata). Creates the account if it doesn't exist.",
+        "input_schema": {"type": "object", "properties": {
+            "customer_name": {"type": "string"}, "amount_rupees": {"type": "number"},
+            "ref_bill_id": {"type": "integer"}, "note": {"type": "string"},
+        }, "required": ["customer_name", "amount_rupees"]},
+    },
+    {
+        "name": "settle_khata",
+        "description": "Record a payment against an existing khata balance. Refuses if the account doesn't exist or the payment would overpay.",
+        "input_schema": {"type": "object", "properties": {
+            "customer_name": {"type": "string"}, "amount_rupees": {"type": "number"},
+        }, "required": ["customer_name", "amount_rupees"]},
+    },
+    {
+        "name": "get_khata_balance",
+        "description": "Get a customer's current khata balance.",
+        "input_schema": {"type": "object", "properties": {"customer_name": {"type": "string"}}, "required": ["customer_name"]},
+    },
+    {
+        "name": "close_day",
+        "description": "End-of-day report: total sales, tax collected, cash vs UPI vs card, top items, for a given date (default today).",
+        "input_schema": {"type": "object", "properties": {"date": {"type": "string", "description": "ISO date, defaults to today"}}},
+    },
+    {
+        "name": "generate_invoice_pdf",
+        "description": "Generate a GST-correct PDF invoice for a FINALIZED bill.",
+        "input_schema": {"type": "object", "properties": {"bill_id": {"type": "integer"}}, "required": ["bill_id"]},
+    },
+    {
+        "name": "generate_analysis_deck",
+        "description": "Generate a PPTX sales analysis deck with charts for a date range.",
+        "input_schema": {"type": "object", "properties": {
+            "start_date": {"type": "string", "description": "ISO date"},
+            "end_date": {"type": "string", "description": "ISO date"},
+        }, "required": ["start_date", "end_date"]},
+    },
+    {
+        "name": "get_preferences",
+        "description": "Read all durable owner preferences (default payment mode, preferred brand, shop name/GSTIN). Call this near the start of a session so standing preferences apply.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "set_preference",
+        "description": "Persist an owner preference so it's remembered across future sessions/chats.",
+        "input_schema": {"type": "object", "properties": {
+            "key": {"type": "string", "enum": sorted(preferences.KNOWN_KEYS)}, "value": {"type": "string"},
+        }, "required": ["key", "value"]},
+    },
+]
+
+_IMPLEMENTATIONS = {
+    "get_stock": inventory.get_stock,
+    "get_low_stock": inventory.get_low_stock,
+    "receive_stock": inventory.receive_stock,
+    "start_bill": billing.start_bill,
+    "add_item_to_bill": billing.add_item_to_bill,
+    "remove_item_from_bill": billing.remove_item_from_bill,
+    "edit_item_qty": billing.edit_item_qty,
+    "preview_bill": billing.preview_bill,
+    "finalize_bill": billing_finalize.finalize_bill,
+    "charge_khata": khata.charge_khata,
+    "settle_khata": khata.settle_khata,
+    "get_khata_balance": khata.get_khata_balance,
+    "close_day": lambda **kw: analytics.close_day(
+        __import__("datetime").date.fromisoformat(kw["date"]) if kw.get("date") else None
+    ),
+    "generate_invoice_pdf": documents_invoice.generate_invoice_pdf,
+    "generate_analysis_deck": lambda start_date, end_date: documents_deck.generate_analysis_deck(
+        __import__("datetime").date.fromisoformat(start_date),
+        __import__("datetime").date.fromisoformat(end_date),
+    ),
+    "get_preferences": preferences.get_preferences,
+    "set_preference": preferences.set_preference,
+}
+
+
+def call_tool(name: str, tool_input: dict):
+    """Dispatch a tool_use block to its implementation. Raises KeyError for
+    an unknown tool name — callers should catch and report as a tool error
+    result rather than crashing the whole turn."""
+    if name not in _IMPLEMENTATIONS:
+        raise KeyError(f"Unknown tool: {name}")
+    return _IMPLEMENTATIONS[name](**tool_input)
