@@ -1,0 +1,105 @@
+"""
+Inventory skill. All prices in these public functions are accepted/returned
+in RUPEES (not paise) since that's what the model and the owner speak in —
+conversion to paise happens at this boundary only.
+
+These functions are the ONLY place stock_qty is ever written outside of
+billing.finalize_bill, and every write goes through StockLedgerEntry so
+there's an audit trail independent of the running total.
+"""
+from src.db.models import Product, StockLedgerEntry, UnitType
+from src.db.session import get_session
+
+
+class InventoryError(Exception):
+    pass
+
+
+def receive_stock(
+    sku: str,
+    qty: float,
+    cost_price_rupees: float,
+    name: str | None = None,
+    unit_type: str | None = None,
+    mrp_rupees: float | None = None,
+    sell_price_rupees: float | None = None,
+    hsn_code: str | None = None,
+    gst_slab_percent: float | None = None,
+    reorder_level: float | None = None,
+) -> dict:
+    """Record stock coming in. If `sku` doesn't exist yet, creates a new
+    product — the model MUST supply name/unit_type/gst_slab_percent/hsn_code
+    in that case (this is how "new item: Amul Butter 100g, GST 12%, MRP 62"
+    is grounded instead of guessed)."""
+    if qty <= 0:
+        raise InventoryError("Quantity received must be positive.")
+
+    with get_session() as session:
+        product = session.query(Product).filter_by(sku=sku).one_or_none()
+        if product is None:
+            missing = [n for n, v in [
+                ("name", name), ("unit_type", unit_type),
+                ("gst_slab_percent", gst_slab_percent), ("hsn_code", hsn_code),
+            ] if v is None]
+            if missing:
+                raise InventoryError(
+                    f"'{sku}' is a new product — need {', '.join(missing)} to create it."
+                )
+            product = Product(
+                sku=sku,
+                name=name,
+                unit_type=UnitType(unit_type),
+                is_loose=(unit_type in (UnitType.KG.value, UnitType.LITRE.value, UnitType.ML.value, UnitType.G.value)),
+                cost_price_paise=round(cost_price_rupees * 100),
+                mrp_paise=round((mrp_rupees or cost_price_rupees * 1.15) * 100),
+                sell_price_paise=round((sell_price_rupees or mrp_rupees or cost_price_rupees * 1.15) * 100),
+                hsn_code=hsn_code,
+                gst_slab_percent=gst_slab_percent,
+                stock_qty=0.0,
+                reorder_level=reorder_level or 0.0,
+            )
+            session.add(product)
+            session.flush()
+        else:
+            product.cost_price_paise = round(cost_price_rupees * 100)
+            if mrp_rupees is not None:
+                product.mrp_paise = round(mrp_rupees * 100)
+            if sell_price_rupees is not None:
+                product.sell_price_paise = round(sell_price_rupees * 100)
+
+        product.stock_qty += qty
+        session.add(StockLedgerEntry(sku=sku, delta_qty=qty, reason="receive"))
+        session.flush()
+
+        return {
+            "sku": product.sku, "name": product.name,
+            "new_stock_qty": product.stock_qty,
+            "cost_price_rupees": product.cost_price_paise / 100,
+        }
+
+
+def get_stock(query: str) -> list[dict]:
+    """Case-insensitive substring match on sku/name — good enough for the
+    model to resolve 'how much sugar is left' against SUGAR-LOOSE-KG."""
+    with get_session() as session:
+        like = f"%{query.lower()}%"
+        products = session.query(Product).filter(
+            (Product.name.ilike(like)) | (Product.sku.ilike(like))
+        ).all()
+        return [
+            {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
+             "unit_type": p.unit_type.value, "reorder_level": p.reorder_level}
+            for p in products
+        ]
+
+
+def get_low_stock() -> list[dict]:
+    with get_session() as session:
+        products = session.query(Product).filter(
+            Product.stock_qty <= Product.reorder_level
+        ).all()
+        return [
+            {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
+             "reorder_level": p.reorder_level}
+            for p in products
+        ]
