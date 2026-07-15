@@ -1,0 +1,15 @@
+services:
+  kirana-bot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    env_file:
+      - ../.env
+    volumes:
+      - kirana-data:/app/data
+      - kirana-generated:/app/generated
+    restart: unless-stopped
+
+volumes:
+  kirana-data:
+  kirana-generated:
