@@ -6,18 +6,31 @@ decks, all through plain-language chat. No web app, no admin panel.
 
 ## Harness
 
-Built directly on the **Anthropic Messages API's tool-use primitives**
-(`src/agent/loop.py`), not the `claude-agent-sdk` package. I checked the SDK
-before deciding: it shells out to the Claude Code CLI as a subprocess and is
-built around filesystem/bash-style tools for coding agents. This project's
-tools are simple in-process Python functions operating on a SQL database —
-there's no benefit to the subprocess/CLI layer, and a direct Messages API loop
-is easier to deploy (single Python process, no CLI binary dependency) and
-easier to reason about for the specific control-loop guarantees this project
-needs (idempotency-key threading, per-chat session state). The loop itself —
-observe → reason → act (tool call) → feed result back → continue, chaining
-multiple tool calls per turn — is implemented explicitly in ~90 lines
+Runs on the **Gemini Developer API** (`google-genai` SDK) via `src/agent/loop.py`,
+using Gemini's native chats + automatic function calling. This started on the
+Anthropic API directly (bypassing `claude-agent-sdk`, which shells out to the
+Claude Code CLI and is built around filesystem/bash-style tools this project
+doesn't need) — switched to Gemini because Anthropic's free-tier trial credit
+wasn't usable for this project in practice. The loop's shape carried over
+unchanged: observe → reason → act (tool call) → feed result back → continue,
+chaining multiple tool calls per turn, implemented explicitly in ~100 lines
 (`run_turn` in `src/agent/loop.py`) rather than hidden inside a framework.
+Swapping providers only touched two files — `src/agent/loop.py` (API calls)
+and `src/tools/registry.py` (JSON-schema key rename, `input_schema` →
+`parameters`) — every skill in `src/tools/*.py` and the whole DB layer is
+provider-agnostic and was untouched.
+
+## Delivery mode: webhook (with polling fallback for local dev)
+
+Telegram supports both long polling and webhooks. Polling needs zero infra —
+no public HTTPS URL, no TLS cert, no exposed port — so it's what this ran on
+first, for local iteration. Production runs on **webhooks** instead: lower
+latency, no long-held connection, and it's the expected shape for a bot
+that's supposed to stay up for review — and since the deploy target (Railway/
+Fly.io/etc.) hands out a public HTTPS domain automatically, there's no real
+cost to it. `src/bot/telegram_bot.py` is dual-mode: set `WEBHOOK_URL` and it
+runs on webhooks; leave it unset and it falls back to polling automatically,
+so local development still needs no extra setup.
 
 ## Architecture
 
@@ -70,11 +83,15 @@ live inside the tool implementations, never in the system prompt.
 ## Running it
 
 ```bash
-cp .env.example .env   # fill in ANTHROPIC_API_KEY and TELEGRAM_BOT_TOKEN
+cp .env.example .env   # fill in GEMINI_API_KEY and TELEGRAM_BOT_TOKEN
 pip install -r requirements.txt
 python -m src.db.seed          # creates tables + realistic catalog
-python -m src.bot.telegram_bot # starts polling
+python -m src.bot.telegram_bot # polling locally (WEBHOOK_URL unset)
 ```
+
+For production, set `WEBHOOK_URL` in `.env` to your deployment's public HTTPS
+URL (see the "Delivery mode" section above) — the same command then starts in
+webhook mode instead.
 
 Or via Docker:
 ```bash
