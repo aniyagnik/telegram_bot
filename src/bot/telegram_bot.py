@@ -69,8 +69,39 @@ def main() -> None:
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("new", handle_new))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    logger.info("Kirana ops bot starting (polling)...")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+    webhook_url = os.environ.get("WEBHOOK_URL")
+    if webhook_url:
+        # Production path. Requires a public HTTPS URL Telegram can POST
+        # updates to — most PaaS platforms (Railway, Fly.io, etc.) assign
+        # one automatically and inject PORT, so this is normally
+        # zero-config beyond setting WEBHOOK_URL.
+        #
+        # url_path embeds the bot token so the webhook endpoint isn't
+        # guessable — anyone hitting the base URL without the token in the
+        # path gets a 404 rather than being able to POST fake Telegram
+        # updates. WEBHOOK_SECRET_TOKEN adds a second, independent check
+        # (Telegram echoes it back on the X-Telegram-Bot-Api-Secret-Token
+        # header on every request) for defense in depth.
+        port = int(os.environ.get("PORT", 8443))
+        secret_token = os.environ.get("WEBHOOK_SECRET_TOKEN") or None
+        url_path = token
+        logger.info("Kirana ops bot starting (webhook mode) at %s", webhook_url)
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=port,
+            url_path=url_path,
+            webhook_url=f"{webhook_url.rstrip('/')}/{url_path}",
+            secret_token=secret_token,
+            allowed_updates=Update.ALL_TYPES,
+        )
+    else:
+        # Local-dev fallback. Long polling needs no public URL or TLS cert,
+        # so this is what runs when WEBHOOK_URL is unset — e.g. developing
+        # on a laptop with no port forwarding. Set WEBHOOK_URL to switch to
+        # the production path above.
+        logger.info("WEBHOOK_URL not set — starting in polling mode (local dev)")
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
