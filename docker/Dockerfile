@@ -18,5 +18,11 @@ ENV DATABASE_URL=sqlite:////app/data/kirana_store.db
 ENV INVOICE_OUTPUT_DIR=/app/generated/invoices
 ENV DECK_OUTPUT_DIR=/app/generated/decks
 
+# Only used when WEBHOOK_URL is set (see src/bot/telegram_bot.py) — the bot
+# falls back to polling automatically if it isn't, so this EXPOSE is a no-op
+# in that mode. Most PaaS platforms override PORT at runtime; 8443 is just
+# the container-local default so `docker run -p` works without extra config.
+EXPOSE 8443
+
 # Seed on first boot is idempotent (skips existing SKUs), safe to run every start.
 CMD ["sh", "-c", "python -m src.db.seed && python -m src.bot.telegram_bot"]

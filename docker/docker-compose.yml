@@ -5,6 +5,8 @@ services:
       dockerfile: docker/Dockerfile
     env_file:
       - ../.env
+    ports:
+      - "8443:8443"  # only matters in webhook mode; harmless if polling
     volumes:
       - kirana-data:/app/data
       - kirana-generated:/app/generated
