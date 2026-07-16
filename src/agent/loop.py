@@ -2,21 +2,39 @@
 The control loop: observe -> reason -> act (tool call) -> feed result back
 -> continue, chaining multiple tool calls within one turn as needed.
 
-Built directly on the Anthropic Messages API's tool-use primitives rather
-than the Claude Agent SDK's CLI-subprocess harness — see README for why.
-This module IS the harness for this project: it owns the loop, the tool
-dispatch, and per-conversation message history. Skills/tools themselves
-(src/tools/*) contain zero orchestration logic, only domain behavior.
+Runs on the Gemini Developer API via the Google GenAI SDK, using Gemini's
+native chats + function-calling. See README for why we moved off the
+Anthropic API (free-tier API access wasn't usable) and picked this shape.
 """
+import logging
 import os
 
-import anthropic
+from google import genai
+from google.genai import types
 
 from src.agent.system_prompt import SYSTEM_PROMPT
 from src.tools.registry import TOOLS, call_tool
 
-MODEL = "claude-sonnet-4-6"
+logger = logging.getLogger("kirana_bot.agent")
+
+MODEL = "gemini-3.1-flash-lite"
 MAX_TOOL_ITERATIONS = 12  # circuit breaker against runaway tool-call loops
+
+_client_instance: genai.Client | None = None
+
+
+def _get_client() -> genai.Client:
+    """Lazy singleton. genai.Client() validates GEMINI_API_KEY/GOOGLE_API_KEY
+    immediately and raises if neither is set — creating it eagerly at
+    import time would crash this module on import (e.g. under pytest, or
+    if something imports src.agent.loop before python-dotenv has loaded
+    .env). Deferring to first real use avoids that, while still caching
+    one client for the process lifetime so we're not reopening the HTTP
+    connection pool on every turn."""
+    global _client_instance
+    if _client_instance is None:
+        _client_instance = genai.Client()
+    return _client_instance
 
 
 class ConversationSession:
@@ -28,67 +46,58 @@ class ConversationSession:
 
     def __init__(self, chat_id: int):
         self.chat_id = chat_id
-        self.messages: list[dict] = []
+        self.chat = _create_gemini_chat()
 
     def reset(self):
-        self.messages = []
+        self.chat = _create_gemini_chat()
 
 
-def _client() -> anthropic.Anthropic:
-    return anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+def _create_gemini_chat():
+    """Spin up a new Gemini chat pre-configured with our tools and system
+    instructions. Gemini's Chat object manages message history internally
+    (unlike the Anthropic version, which tracked session.messages by hand)."""
+    gemini_tools = [types.Tool(function_declarations=TOOLS)]
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        tools=gemini_tools,
+        temperature=0.0,  # deterministic for a bookkeeping agent
+    )
+    return _get_client().chats.create(model=MODEL, config=config)
 
 
 def run_turn(session: ConversationSession, owner_message: str, telegram_update_id: str) -> str:
     """Run one full agent turn for an incoming owner message, chaining as
     many tool calls as the model needs, and return the final text reply."""
-    client = _client()
-
-    session.messages.append({
-        "role": "user",
-        "content": (
-            f"[telegram_update_id={telegram_update_id}] {owner_message}"
-        ),
-    })
-
+    current_message = f"[telegram_update_id={telegram_update_id}] {owner_message}"
     final_text_parts: list[str] = []
 
     for _ in range(MAX_TOOL_ITERATIONS):
-        response = client.messages.create(
-            model=MODEL,
-            max_tokens=1024,
-            system=SYSTEM_PROMPT,
-            tools=TOOLS,
-            messages=session.messages,
-        )
+        response = session.chat.send_message(current_message)
 
-        session.messages.append({"role": "assistant", "content": response.content})
+        if response.text:
+            final_text_parts.append(response.text)
 
-        tool_uses = [b for b in response.content if b.type == "tool_use"]
-        text_blocks = [b.text for b in response.content if b.type == "text"]
-        final_text_parts.extend(text_blocks)
-
-        if response.stop_reason != "tool_use":
+        function_calls = response.function_calls
+        if not function_calls:
             break
 
-        tool_results = []
-        for block in tool_uses:
+        tool_responses = []
+        for call in function_calls:
             try:
-                result = call_tool(block.name, block.input)
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": str(result),
-                })
-            except Exception as exc:  # noqa: BLE001 — deliberately broad: any
-                # tool failure (BillingError, KhataError, ...) must be relayed
-                # to the model as a tool error, never crash the turn.
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": f"ERROR: {exc}",
-                    "is_error": True,
-                })
+                args = dict(call.args) if call.args else {}
+                logger.info("calling tool %s with args %s", call.name, args)
+                result = call_tool(call.name, args)
+                tool_responses.append(
+                    types.Part.from_function_response(name=call.name, response={"result": str(result)})
+                )
+            except Exception as exc:  # noqa: BLE001 — any tool failure (BillingError,
+                # KhataError, ...) must be relayed to the model as a function
+                # error response, never crash the turn.
+                logger.exception("tool %s failed", call.name)
+                tool_responses.append(
+                    types.Part.from_function_response(name=call.name, response={"error": f"ERROR: {exc}"})
+                )
 
-        session.messages.append({"role": "user", "content": tool_results})
+        current_message = tool_responses
 
     return "\n".join(final_text_parts) if final_text_parts else "(no reply generated)"
