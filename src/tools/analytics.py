@@ -4,14 +4,33 @@ chat replies ("today's sales?") and as the data source for the PPTX deck.
 """
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from src.db.models import Bill, BillItem, BillStatus
 from src.db.session import get_session
 
+IST = ZoneInfo("Asia/Kolkata")
+UTC = ZoneInfo("UTC")
+
+
+def _today_ist() -> date:
+    """The shop's 'today' — IST, not the server's local/system time. Every
+    PaaS default and every plain Docker base image runs in UTC, so without
+    this a shop in India would see 'today' flip over 5.5 hours early."""
+    return datetime.now(IST).date()
+
 
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
-    start = datetime(day.year, day.month, day.day)
-    return start, start + timedelta(days=1)
+    """[start, end) for the given IST calendar day, converted to naive UTC
+    — matching how Bill.finalized_at is actually stored (datetime.utcnow(),
+    naive, in billing_finalize.py). Without this conversion, a sale made at,
+    say, 1:00 AM IST (7:30 PM UTC the previous day) would be filtered into
+    the WRONG day's close_day/sales_summary on a UTC server: the naive
+    comparison would silently misfile roughly 12:00 AM-5:30 AM IST of
+    every day under the previous calendar day instead."""
+    start_ist = datetime(day.year, day.month, day.day, tzinfo=IST)
+    end_ist = start_ist + timedelta(days=1)
+    return start_ist.astimezone(UTC).replace(tzinfo=None), end_ist.astimezone(UTC).replace(tzinfo=None)
 
 
 def sales_summary(start_date: date, end_date: date) -> dict:
@@ -61,6 +80,6 @@ def sales_summary(start_date: date, end_date: date) -> dict:
 def close_day(day: date | None = None) -> dict:
     """'today's sales?' / 'close the day' — same aggregation, single-day
     window, framed as an end-of-day report."""
-    day = day or date.today()
+    day = day or _today_ist()
     summary = sales_summary(day, day)
     return {"date": day.isoformat(), **summary}
