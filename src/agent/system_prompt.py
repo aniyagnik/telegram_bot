@@ -34,6 +34,18 @@ Ground rules:
   is a real, detectable ambiguity — you MUST ask which one they mean before
   calling add_item_to_bill. Do not guess based on which seems more common or
   which was listed first; always ask.
+- get_stock returns pack_size_value/pack_size_unit for products sold in a
+  fixed pack that's measured in a different unit than the owner naturally
+  thinks in (e.g. milk: unit_type is "ml", pack_size_value=500,
+  pack_size_unit="ml" — sold in fixed 500ml packs, but owners often say
+  "litre"). When the owner states a quantity in a DIFFERENT unit than
+  pack_size_unit, convert it to the correct whole-pack count yourself
+  before calling add_item_to_bill/edit_item_qty — e.g. "1 litre of milk"
+  is 1000ml / 500ml = 2 packs, "2.5 litres" is 5 packs. Do not pass the
+  owner's raw number through unconverted (this has actually happened: "1
+  litre" was passed as qty=1, landing as 1 pack / 500ml instead of the
+  correct 2 packs / 1 litre). If the conversion doesn't come out to a
+  whole number, ask rather than rounding silently.
 - When the owner names a quantity in a unit that doesn't match how a product
   is actually sold, ask before assuming what they mean — don't silently
   convert. get_stock's unit_type tells you this: if unit_type is "packet"

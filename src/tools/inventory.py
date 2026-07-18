@@ -126,11 +126,14 @@ def get_stock(query: str) -> list[dict]:
         ).all()
         results = [
             {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
-             "unit_type": p.unit_type.value, "reorder_level": p.reorder_level,
+             "unit_type": p.unit_type.value, "is_loose": p.is_loose,
+             "reorder_level": p.reorder_level,
              "sell_price_rupees": p.sell_price_paise / 100,
              "mrp_rupees": p.mrp_paise / 100,
              "gst_slab_percent": p.gst_slab_percent,
-             "hsn_code": p.hsn_code}
+             "hsn_code": p.hsn_code,
+             "pack_size_value": p.pack_size_value,
+             "pack_size_unit": p.pack_size_unit}
             for p in products
         ]
         # Pre-formatted, same reasoning as billing.py's display_lines: a
@@ -139,7 +142,11 @@ def get_stock(query: str) -> list[dict]:
         # (missing separator before the price). Building the line once,
         # consistently, in code removes that failure mode entirely.
         for r in results:
-            r["display_line"] = f"{r['name']} — Rs.{r['sell_price_rupees']:.2f} ({r['stock_qty']:g} {r['unit_type']} in stock)"
+            if r["pack_size_value"]:
+                stock_desc = f"{r['stock_qty']:g} packs of {r['pack_size_value']:g}{r['pack_size_unit']} in stock"
+            else:
+                stock_desc = f"{r['stock_qty']:g} {r['unit_type']} in stock"
+            r["display_line"] = f"{r['name']} — Rs.{r['sell_price_rupees']:.2f} ({stock_desc})"
         return results
 
 

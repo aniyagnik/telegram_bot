@@ -44,6 +44,19 @@ class Product(Base):
     name = Column(String(128), nullable=False)
     unit_type = Column(SAEnum(UnitType), nullable=False)
     is_loose = Column(Boolean, default=False, nullable=False)
+    # For a packaged product whose pack itself is measured in a
+    # weight/volume (e.g. milk sold in fixed 500ml packs — unit_type=ml,
+    # is_loose=False), pack_size_value/pack_size_unit records "one countable
+    # unit of this product = 500 ml". This lets a quantity the owner states
+    # in a DIFFERENT unit (e.g. "1 litre of milk") be converted deterministically
+    # to the correct whole-pack count (1000ml / 500ml = 2 packs) instead of
+    # relying on the model to infer the pack size from the product's name
+    # text and do the arithmetic itself — a real test showed that silently
+    # failing ("1 litre" landed as +1 pack instead of +2).
+    # None for products with no such conversion need (loose bulk items, or
+    # packaged items already counted in their own natural unit like "packet").
+    pack_size_value = Column(Float, nullable=True)
+    pack_size_unit = Column(String(16), nullable=True)
 
     cost_price_paise = Column(Integer, nullable=False)
     mrp_paise = Column(Integer, nullable=False)
