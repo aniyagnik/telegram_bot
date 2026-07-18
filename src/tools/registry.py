@@ -12,6 +12,11 @@ from src.tools import documents_invoice, inventory, khata, preferences
 
 TOOLS = [
     {
+        "name": "list_catalog",
+        "description": "List the FULL product catalog with prices and stock. Use this for broad questions like 'what do you have', 'what things are in store', 'what food options are there' — anything asking for everything, not a specific item. For a specific item or category, use get_stock instead.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "get_stock",
         "description": "Look up current stock AND price for a product by name or SKU substring (fuzzy match). Use this to answer ANY question about an item — stock level, price, or both — and use it before adding anything to a bill. Never add an item to a bill just to find out its price; this tool already tells you. If it returns more than one match for a vague name (e.g. 'atta' matching both a branded and loose product), that means the request is genuinely ambiguous — ask the owner which one they mean instead of picking one.",
         "parameters": {"type": "object", "properties": {
@@ -133,6 +138,7 @@ TOOLS = [
 ]
 
 _IMPLEMENTATIONS = {
+    "list_catalog": inventory.list_catalog,
     "get_stock": inventory.get_stock,
     "get_low_stock": inventory.get_low_stock,
     "receive_stock": inventory.receive_stock,

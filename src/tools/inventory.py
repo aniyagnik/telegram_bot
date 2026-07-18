@@ -95,6 +95,18 @@ def receive_stock(
         }
 
 
+def list_catalog() -> list[dict]:
+    """Full product catalog — every SKU currently on file, with price and
+    stock. This exists specifically for broad questions like 'what do you
+    have' / 'what things are in store' / 'what food options do you sell'.
+    get_stock(query) technically returns everything for query='' (an ilike
+    '%%' matches all rows), but nothing signals that pattern to the model,
+    so a vague catalog question was previously answered as a vague guess
+    instead of an actual listing. This is the explicit, discoverable tool
+    for that case."""
+    return get_stock("")
+
+
 def get_stock(query: str) -> list[dict]:
     """Case-insensitive substring match on sku/name — good enough for the
     model to resolve 'how much sugar is left' against SUGAR-LOOSE-KG.
