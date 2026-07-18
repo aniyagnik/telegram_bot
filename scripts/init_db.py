@@ -2,6 +2,10 @@
 
     python -m scripts.init_db
 """
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from src.db.session import init_db
 
 if __name__ == "__main__":

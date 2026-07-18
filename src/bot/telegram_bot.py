@@ -9,6 +9,12 @@ Telegram front door. Responsibilities kept deliberately thin:
   - everything else (what the message means, which tools to call) is the
     model's job via src/agent/loop.py
 """
+from dotenv import load_dotenv
+
+load_dotenv()  # must run before the project imports below — src.db.session
+# and others read os.environ at IMPORT time (e.g. DATABASE_URL), so .env has
+# to be loaded into the process environment first or those reads see nothing.
+
 import logging
 import os
 import re

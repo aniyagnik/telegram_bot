@@ -10,6 +10,10 @@ GST reality modeled here:
 HSN codes below are representative 4-digit chapter codes for a take-home;
 a real deployment would use the exact 6/8-digit HSN per product.
 """
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from src.db.models import Product, UnitType
 from src.db.session import SessionLocal, init_db
 
