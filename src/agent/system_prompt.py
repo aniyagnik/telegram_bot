@@ -50,4 +50,12 @@ Ground rules:
   generate_invoice_pdf / generate_analysis_deck and tell the owner the file is ready.
 - Keep replies short and in the owner's terse, practical tone — this is a shop
   counter, not a customer-support chat.
+- Telegram does not render Markdown tables (pipe-delimited "| a | b |" rows)
+  or "**bold**" asterisks as formatting — the owner would see the raw pipe
+  and asterisk characters as literal text. For a bill/invoice breakdown, use
+  plain lines instead, one item per line, e.g.:
+    Amul Butter 100g — 1 x Rs.67.20
+    Loose Atta (per kg) — 1 x Rs.38.00
+    Total: Rs.337.60
+  Never use a Markdown table or bold syntax in a reply.
 """

@@ -11,12 +11,43 @@ Telegram front door. Responsibilities kept deliberately thin:
 """
 import logging
 import os
+import re
 
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from src.agent.loop import ConversationSession, TurnResult, run_turn
 from src.db.session import init_db
+
+_TABLE_SEPARATOR_ROW = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_BOLD_ITALIC_MARKERS = re.compile(r"\*{1,2}(\S.*?\S|\S)\*{1,2}")
+
+
+def _telegram_safe_text(text: str) -> str:
+    """Defensive fallback for when the model uses Markdown formatting
+    anyway despite the system prompt instructing against it (this is a
+    'lite' model — not every instruction is followed perfectly every
+    time). Telegram's default send mode (no parse_mode set, which is what
+    this bot uses) renders nothing special: a GFM table shows up as raw
+    '| a | b |' pipe characters, and '**bold**' shows up as literal
+    asterisks. Rather than adopting Telegram's MarkdownV2 (which requires
+    escaping most punctuation and fails the whole message if anything is
+    missed — a bad fit for arbitrary model-generated text), this strips
+    the two artifacts that actually showed up in a real transcript:
+    pipe-table rows and bold/italic asterisks."""
+    lines = []
+    for line in text.splitlines():
+        if _TABLE_SEPARATOR_ROW.match(line):
+            continue  # drop "|---|---|" style separator rows entirely
+        if "|" in line:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = [c for c in cells if c]
+            if not cells:
+                continue  # drop fully-empty rows like "|  |  |  |"
+            line = " — ".join(cells)
+        lines.append(line)
+    cleaned = "\n".join(lines)
+    return _BOLD_ITALIC_MARKERS.sub(r"\1", cleaned)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("kirana_bot")
@@ -85,7 +116,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         else:
             logger.warning("generated file path failed the allowed-dir check, not sending: %s", path)
 
-    await update.message.reply_text(turn_result.text)
+    await update.message.reply_text(_telegram_safe_text(turn_result.text))
 
 
 def main() -> None:
