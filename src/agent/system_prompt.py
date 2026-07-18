@@ -55,6 +55,14 @@ Ground rules:
   generate_invoice_pdf / generate_analysis_deck and tell the owner the file is ready.
 - Keep replies short and in the owner's terse, practical tone — this is a shop
   counter, not a customer-support chat.
+- preview_bill, add_item_to_bill, remove_item_from_bill, edit_item_qty, and
+  finalize_bill all return "display_lines" (one pre-formatted string per
+  item) and "display_total". When showing bill contents, relay these
+  verbatim, one per line — do not compose your own "{item} - {qty} x
+  Rs.{price}" text from the raw item fields. Composing it yourself risks
+  inconsistent spacing (this has actually produced garbled output like
+  "Parle-G-1 x Rs.10.00" for a product whose name itself contains a
+  hyphen) — the tool's formatting is already correct, just relay it.
 - Telegram does not render Markdown tables (pipe-delimited "| a | b |" rows)
   or "**bold**" asterisks as formatting — the owner would see the raw pipe
   and asterisk characters as literal text. For a bill/invoice breakdown, use

@@ -159,15 +159,28 @@ def preview_bill(bill_id: int) -> dict:
 def _preview(session, bill: Bill) -> dict:
     line_taxes = [compute_line_tax(i.unit_price_paise, i.qty, i.gst_slab_percent) for i in bill.items]
     totals = compute_bill_tax(line_taxes)
+    items = [
+        {"sku": i.sku, "name": i.name_snapshot, "qty": i.qty,
+         "unit_price_rupees": i.unit_price_paise / 100,
+         "line_total_rupees": i.line_total_paise / 100}
+        for i in bill.items
+    ]
     return {
         "bill_id": bill.id,
         "status": bill.status.value,
-        "items": [
-            {"sku": i.sku, "name": i.name_snapshot, "qty": i.qty,
-             "unit_price_rupees": i.unit_price_paise / 100,
-             "line_total_rupees": i.line_total_paise / 100}
-            for i in bill.items
+        "items": items,
+        # Pre-formatted, ready to relay verbatim — see system_prompt.py.
+        # Composing "{name} - {qty} x Rs.{price}" fresh in free text each
+        # time is exactly what produced "Parle-G-1 x Rs.10.00" in a real
+        # transcript: the product name itself ends in a hyphen, and the
+        # model's own string-join collided with the qty suffix with no
+        # separating space. Building it here once, consistently, removes
+        # the model's role in getting spacing right at all.
+        "display_lines": [
+            f"{i['name']} — {i['qty']:g} x Rs.{i['unit_price_rupees']:.2f} = Rs.{i['line_total_rupees']:.2f}"
+            for i in items
         ],
+        "display_total": f"Total: Rs.{totals.total_paise / 100:.2f}",
         "subtotal_rupees": totals.subtotal_paise / 100,
         "cgst_rupees": totals.cgst_paise / 100,
         "sgst_rupees": totals.sgst_paise / 100,
