@@ -108,8 +108,15 @@ def list_catalog() -> list[dict]:
 
 
 def get_stock(query: str) -> list[dict]:
-    """Case-insensitive substring match on sku/name — good enough for the
-    model to resolve 'how much sugar is left' against SUGAR-LOOSE-KG.
+    """Case-insensitive substring match on sku/name/category — good enough
+    for the model to resolve 'how much sugar is left' against
+    SUGAR-LOOSE-KG, and also 'biscuit' against Parle-G via its category
+    tag. The category match matters: a query like 'biscuit' has zero
+    string overlap with 'Parle-G', so a name/sku-only match can never find
+    it — that previously only "worked" when the model's own general
+    knowledge happened to recall Parle-G is a biscuit brand, which is
+    exactly why it worked in one test session and silently failed in
+    another. Category data makes this deterministic.
 
     Returns price alongside stock so a plain 'what's the price of X'
     question can be answered directly from this one call — there is no
@@ -122,7 +129,7 @@ def get_stock(query: str) -> list[dict]:
     with get_session() as session:
         like = f"%{query.lower()}%"
         products = session.query(Product).filter(
-            (Product.name.ilike(like)) | (Product.sku.ilike(like))
+            (Product.name.ilike(like)) | (Product.sku.ilike(like)) | (Product.category.ilike(like))
         ).all()
         results = [
             {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
@@ -133,7 +140,8 @@ def get_stock(query: str) -> list[dict]:
              "gst_slab_percent": p.gst_slab_percent,
              "hsn_code": p.hsn_code,
              "pack_size_value": p.pack_size_value,
-             "pack_size_unit": p.pack_size_unit}
+             "pack_size_unit": p.pack_size_unit,
+             "category": p.category}
             for p in products
         ]
         # Pre-formatted, same reasoning as billing.py's display_lines: a

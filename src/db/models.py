@@ -64,6 +64,15 @@ class Product(Base):
 
     hsn_code = Column(String(16), nullable=False)
     gst_slab_percent = Column(Float, nullable=False)  # 0, 5, 12, 18 ...
+    # Category/type tag (e.g. "biscuit", "dairy", "staple", "cleaning") so
+    # get_stock can match a category word the owner uses instead of a brand
+    # name — e.g. "biscuit" has zero string overlap with "Parle-G", so a
+    # plain substring match can never find it without this. Previously this
+    # only "worked" when the model's own general knowledge happened to
+    # recall that Parle-G is a biscuit brand, which is exactly why it
+    # worked in one test session and silently didn't in another — an LLM's
+    # world knowledge isn't a reliable substitute for real catalog data.
+    category = Column(String(32), nullable=True)
 
     stock_qty = Column(Float, nullable=False, default=0.0)
     reorder_level = Column(Float, nullable=False, default=0.0)
