@@ -13,7 +13,7 @@ from src.tools import documents_invoice, inventory, khata, preferences
 TOOLS = [
     {
         "name": "get_stock",
-        "description": "Look up current stock for a product by name or SKU substring (fuzzy match). Use before adding anything to a bill or answering 'how much X is left'.",
+        "description": "Look up current stock AND price for a product by name or SKU substring (fuzzy match). Use this to answer ANY question about an item — stock level, price, or both — and use it before adding anything to a bill. Never add an item to a bill just to find out its price; this tool already tells you. If it returns more than one match for a vague name (e.g. 'atta' matching both a branded and loose product), that means the request is genuinely ambiguous — ask the owner which one they mean instead of picking one.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "Product name or SKU fragment, e.g. 'sugar' or 'MAGGI'"},
         }, "required": ["query"]},

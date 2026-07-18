@@ -97,7 +97,16 @@ def receive_stock(
 
 def get_stock(query: str) -> list[dict]:
     """Case-insensitive substring match on sku/name — good enough for the
-    model to resolve 'how much sugar is left' against SUGAR-LOOSE-KG."""
+    model to resolve 'how much sugar is left' against SUGAR-LOOSE-KG.
+
+    Returns price alongside stock so a plain 'what's the price of X'
+    question can be answered directly from this one call — there is no
+    legitimate reason to add_item_to_bill just to see what something
+    costs. Returning ALL matches (not just the first) is also what lets
+    the model notice genuine ambiguity itself: a query like 'atta' will
+    come back with both AASHIRVAAD-ATTA-5KG and ATTA-LOOSE-KG, and a
+    multi-match result is the signal to ask the owner which one they mean
+    rather than silently picking one (see system_prompt.py)."""
     with get_session() as session:
         like = f"%{query.lower()}%"
         products = session.query(Product).filter(
@@ -105,7 +114,11 @@ def get_stock(query: str) -> list[dict]:
         ).all()
         return [
             {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
-             "unit_type": p.unit_type.value, "reorder_level": p.reorder_level}
+             "unit_type": p.unit_type.value, "reorder_level": p.reorder_level,
+             "sell_price_rupees": p.sell_price_paise / 100,
+             "mrp_rupees": p.mrp_paise / 100,
+             "gst_slab_percent": p.gst_slab_percent,
+             "hsn_code": p.hsn_code}
             for p in products
         ]
 
