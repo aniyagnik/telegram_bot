@@ -28,11 +28,26 @@ MAX_TOOL_ITERATIONS = 12  # circuit breaker against runaway tool-call loops
 # make a text-scan silently miss the file (see TurnResult.generated_files).
 _FILE_GENERATING_TOOLS = {"generate_invoice_pdf", "generate_analysis_deck"}
 
+# Tools that create/mutate/view a bill's contents. Whenever one of these
+# runs during a turn, we re-fetch the bill fresh at the very end (see
+# _render_bill_snapshot) and append a code-rendered summary — the model's
+# own free-text recollection of "what's on the bill now" has repeatedly
+# proven unreliable in real transcripts (items silently vanishing from what
+# it displays, duplicated lines, inconsistent spacing) even with pre-
+# formatted display_lines available to relay verbatim. This makes the
+# owner-visible bill state deterministic and correct regardless of what
+# text the model chooses to write.
+_BILL_TOUCHING_TOOLS = {
+    "start_bill", "add_item_to_bill", "remove_item_from_bill",
+    "edit_item_qty", "preview_bill", "finalize_bill",
+}
+
 
 @dataclass
 class TurnResult:
     text: str
     generated_files: list[str] = field(default_factory=list)
+    bill_snapshot: str | None = None
 
 _client_instance: genai.Client | None = None
 
@@ -102,6 +117,17 @@ def _create_gemini_chat(chat_id: int | None, recover: bool):
     return _get_client().chats.create(model=MODEL, config=config)
 
 
+def _render_bill_snapshot(preview: dict) -> str:
+    """Deterministic, code-generated bill view — never composed by the
+    model. Built purely from a tool's own return value (display_lines,
+    already correctly formatted in src/tools/billing.py)."""
+    header = "Bill finalized:" if preview["status"] == "finalized" else "Current bill:"
+    lines = [header, *preview["display_lines"], preview["display_total"]]
+    if preview["status"] == "finalized" and preview.get("payment_mode"):
+        lines.append(f"Payment mode: {preview['payment_mode'].upper()}")
+    return "\n".join(lines)
+
+
 def run_turn(session: ConversationSession, owner_message: str, telegram_update_id: str) -> TurnResult:
     """Run one full agent turn for an incoming owner message, chaining as
     many tool calls as the model needs, and return the final text reply
@@ -109,6 +135,7 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
     current_message = f"[telegram_update_id={telegram_update_id}] {owner_message}"
     final_text_parts: list[str] = []
     generated_files: list[str] = []
+    last_bill_id: int | None = None
 
     for _ in range(MAX_TOOL_ITERATIONS):
         response = session.chat.send_message(current_message)
@@ -138,6 +165,8 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
                     # captured directly from the source of truth, not
                     # re-derived later by scanning the model's reply text.
                     generated_files.append(str(result))
+                if call.name in _BILL_TOUCHING_TOOLS and isinstance(result, dict) and "bill_id" in result:
+                    last_bill_id = result["bill_id"]
                 tool_responses.append(
                     types.Part.from_function_response(name=call.name, response={"result": str(result)})
                 )
@@ -152,4 +181,16 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
         current_message = tool_responses
 
     text = "\n".join(final_text_parts) if final_text_parts else "(no reply generated)"
-    return TurnResult(text=text, generated_files=generated_files)
+
+    bill_snapshot = None
+    if last_bill_id is not None:
+        try:
+            # Deliberately re-fetched here, fresh, bypassing the model
+            # entirely — this is DB truth at the moment the turn ends, not
+            # whatever the model last said or remembered mid-conversation.
+            fresh = call_tool("preview_bill", {"bill_id": last_bill_id})
+            bill_snapshot = _render_bill_snapshot(fresh)
+        except Exception:
+            logger.exception("failed to build final bill snapshot for bill_id=%s", last_bill_id)
+
+    return TurnResult(text=text, generated_files=generated_files, bill_snapshot=bill_snapshot)

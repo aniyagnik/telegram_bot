@@ -129,7 +129,16 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         else:
             logger.warning("generated file path failed the allowed-dir check, not sending: %s", path)
 
-    await update.message.reply_text(_telegram_safe_text(turn_result.text))
+    reply_text = turn_result.text
+    if turn_result.bill_snapshot:
+        # Always appended when a bill was touched this turn — built fresh
+        # from the DB in agent/loop.py, independent of what the model's own
+        # text said. This is what guarantees the owner sees correct bill
+        # contents even if the model's own recollection was wrong (a real,
+        # repeated failure mode: items appearing to vanish, duplicated lines).
+        reply_text = f"{reply_text}\n\n{turn_result.bill_snapshot}"
+
+    await update.message.reply_text(_telegram_safe_text(reply_text))
 
 
 def main() -> None:

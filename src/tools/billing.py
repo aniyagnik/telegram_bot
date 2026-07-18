@@ -168,6 +168,7 @@ def _preview(session, bill: Bill) -> dict:
     return {
         "bill_id": bill.id,
         "status": bill.status.value,
+        "payment_mode": bill.payment_mode,
         "items": items,
         # Pre-formatted, ready to relay verbatim — see system_prompt.py.
         # Composing "{name} - {qty} x Rs.{price}" fresh in free text each
