@@ -13,6 +13,7 @@ from google import genai
 from google.genai import types
 
 from src.agent.system_prompt import SYSTEM_PROMPT
+from src.tools.billing import get_recoverable_draft
 from src.tools.registry import TOOLS, call_tool
 
 logger = logging.getLogger("kirana_bot.agent")
@@ -42,23 +43,46 @@ class ConversationSession:
     chat_id, kept in memory for the process lifetime — this is
     CONVERSATION state (cleared by /new chat), distinct from the durable
     store state in the DB (stock, khata, bills, preferences), which
-    survives regardless of what happens to this object."""
+    survives regardless of what happens to this object.
+
+    In-memory state is lost on a container restart/scale-down too, not
+    just on /new — a fresh ConversationSession then gets constructed for
+    a chat that may have had a bill mid-build. __init__ checks the DB for
+    a recoverable draft in that case; reset() (an explicit, deliberate
+    /new from the owner) does not, since that's a purposeful fresh start."""
 
     def __init__(self, chat_id: int):
         self.chat_id = chat_id
-        self.chat = _create_gemini_chat()
+        self.chat = _create_gemini_chat(chat_id, recover=True)
 
     def reset(self):
-        self.chat = _create_gemini_chat()
+        self.chat = _create_gemini_chat(self.chat_id, recover=False)
 
 
-def _create_gemini_chat():
+def _create_gemini_chat(chat_id: int | None, recover: bool):
     """Spin up a new Gemini chat pre-configured with our tools and system
     instructions. Gemini's Chat object manages message history internally
-    (unlike the Anthropic version, which tracked session.messages by hand)."""
+    (unlike the Anthropic version, which tracked session.messages by hand).
+
+    If `recover` is set and this chat has a recent unfinished draft bill
+    (see get_recoverable_draft), its contents are folded into the system
+    instruction as a note — restoring context an in-memory-only session
+    would otherwise have lost on restart, without ever trusting the model
+    to supply a chat_id/bill_id itself."""
+    system_instruction = SYSTEM_PROMPT
+    if recover:
+        draft = get_recoverable_draft(chat_id)
+        if draft is not None:
+            system_instruction += (
+                f"\n\nNOTE: This chat has an unfinished draft bill (bill_id={draft['bill_id']}) "
+                f"from earlier: {draft['items']}. If the owner continues building or asks to "
+                f"finalize/preview it, use bill_id={draft['bill_id']} rather than starting a new "
+                f"bill — unless they clearly want to start fresh, in which case call start_bill again."
+            )
+
     gemini_tools = [types.Tool(function_declarations=TOOLS)]
     config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
+        system_instruction=system_instruction,
         tools=gemini_tools,
         temperature=0.0,  # deterministic for a bookkeeping agent
     )
@@ -85,6 +109,13 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
         for call in function_calls:
             try:
                 args = dict(call.args) if call.args else {}
+                if call.name == "start_bill":
+                    # chat_id is NOT part of start_bill's tool schema (see
+                    # registry.py) — the model can't set or spoof it. It's
+                    # injected here from the session's own Telegram
+                    # chat_id, purely so get_recoverable_draft() can later
+                    # scope recovery correctly.
+                    args["chat_id"] = session.chat_id
                 logger.info("calling tool %s with args %s", call.name, args)
                 result = call_tool(call.name, args)
                 tool_responses.append(
