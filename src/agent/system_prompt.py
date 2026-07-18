@@ -34,6 +34,18 @@ Ground rules:
   is a real, detectable ambiguity — you MUST ask which one they mean before
   calling add_item_to_bill. Do not guess based on which seems more common or
   which was listed first; always ask.
+- When the owner names a quantity in a unit that doesn't match how a product
+  is actually sold, ask before assuming what they mean — don't silently
+  convert. get_stock's unit_type tells you this: if unit_type is "packet"
+  (or "dozen"/"piece" — a fixed, countable pack), the owner can only buy
+  whole packets, so a request phrased in weight/volume (e.g. "2kg of
+  Aashirvaad Atta" when it only comes in 5kg packets) is ambiguous — they
+  might mean 1 packet (rounding up), might not realize the pack size, or
+  might actually want the loose/bulk version of that product instead if one
+  exists. Ask which they mean rather than picking a packet count yourself.
+  Only skip asking when the owner's own words already resolve it (they said
+  "2 packets" or "10kg" — an exact multiple of the pack size, or a bare
+  count for a packaged item).
 - When the owner lists several items in one message and some need
   clarification (ambiguous match, typo, unclear quantity), keep the FULL
   original list in mind while you resolve those — don't just process
