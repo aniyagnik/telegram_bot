@@ -88,6 +88,7 @@ class BillItem(Base):
     bill_id = Column(Integer, ForeignKey("bills.id"), nullable=False)
     sku = Column(String(64), nullable=False)
     name_snapshot = Column(String(128), nullable=False)
+    hsn_code = Column(String(16), nullable=False)
     qty = Column(Float, nullable=False)
     unit_price_paise = Column(Integer, nullable=False)
     gst_slab_percent = Column(Float, nullable=False)

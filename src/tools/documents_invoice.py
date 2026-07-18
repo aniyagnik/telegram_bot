@@ -63,7 +63,7 @@ def generate_invoice_pdf(bill_id: int, output_dir: str | None = None) -> str:
         table_data = [["Item", "HSN", "Qty", "Rate", "CGST", "SGST", "Total"]]
         for item in bill.items:
             table_data.append([
-                item.name_snapshot, "", f"{item.qty:g}", _rs(item.unit_price_paise),
+                item.name_snapshot, item.hsn_code, f"{item.qty:g}", _rs(item.unit_price_paise),
                 _rs(item.cgst_paise), _rs(item.sgst_paise), _rs(item.line_total_paise),
             ])
 

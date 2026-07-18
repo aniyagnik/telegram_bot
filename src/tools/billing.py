@@ -59,7 +59,7 @@ def add_item_to_bill(bill_id: int, sku: str, qty: float) -> dict:
         if existing:
             existing.qty = new_qty
         else:
-            existing = BillItem(sku=sku, name_snapshot=product.name, qty=new_qty,
+            existing = BillItem(sku=sku, name_snapshot=product.name, hsn_code=product.hsn_code, qty=new_qty,
                                  unit_price_paise=product.sell_price_paise,
                                  gst_slab_percent=product.gst_slab_percent,
                                  line_subtotal_paise=0, cgst_paise=0, sgst_paise=0, line_total_paise=0)
