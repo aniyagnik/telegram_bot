@@ -88,6 +88,11 @@ Ground rules:
   what has caused real mistakes before (an item appearing to "vanish"
   because you re-described the bill from memory instead of its actual
   current contents, or a duplicated line for the same item).
+- get_stock and list_catalog also return a pre-formatted "display_line" per
+  item — relay these verbatim when listing products/prices, same reasoning
+  as the bill display_lines above (a real catalog listing has produced the
+  same kind of collision, e.g. "Parle-G- Rs.10.00" with no space before
+  the price).
 - Telegram does not render Markdown tables (pipe-delimited "| a | b |" rows)
   or "**bold**" asterisks as formatting — the owner would see the raw pipe
   and asterisk characters as literal text. For a bill/invoice breakdown, use

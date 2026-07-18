@@ -124,7 +124,7 @@ def get_stock(query: str) -> list[dict]:
         products = session.query(Product).filter(
             (Product.name.ilike(like)) | (Product.sku.ilike(like))
         ).all()
-        return [
+        results = [
             {"sku": p.sku, "name": p.name, "stock_qty": p.stock_qty,
              "unit_type": p.unit_type.value, "reorder_level": p.reorder_level,
              "sell_price_rupees": p.sell_price_paise / 100,
@@ -133,6 +133,14 @@ def get_stock(query: str) -> list[dict]:
              "hsn_code": p.hsn_code}
             for p in products
         ]
+        # Pre-formatted, same reasoning as billing.py's display_lines: a
+        # real transcript showed the model's own free-text catalog listing
+        # collide into "Parle-G- Rs.10.00" / "Toned Milk 500ml-Rs.27.00"
+        # (missing separator before the price). Building the line once,
+        # consistently, in code removes that failure mode entirely.
+        for r in results:
+            r["display_line"] = f"{r['name']} — Rs.{r['sell_price_rupees']:.2f} ({r['stock_qty']:g} {r['unit_type']} in stock)"
+        return results
 
 
 def get_low_stock() -> list[dict]:
