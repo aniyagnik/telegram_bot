@@ -39,6 +39,27 @@ async def handle_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     )
 
 
+_ALLOWED_OUTPUT_DIRS = [
+    os.path.realpath(os.environ.get("INVOICE_OUTPUT_DIR", "./generated/invoices")),
+    os.path.realpath(os.environ.get("DECK_OUTPUT_DIR", "./generated/decks")),
+]
+
+
+def _is_within_allowed_output_dir(candidate: str) -> bool:
+    """Only ever attach files that live inside this app's own generated-
+    output directories. Without this, a prompt-injected reply that happens
+    to end in .pdf/.pptx and match some real path on disk (e.g. via a
+    crafted owner message) could get read off the container filesystem and
+    sent back as a Telegram attachment. Resolves symlinks and '..' segments
+    first (realpath) so a path like 'generated/invoices/../../etc/passwd'
+    can't slip past a naive string-prefix check."""
+    real = os.path.realpath(candidate)
+    return any(
+        real == allowed or real.startswith(allowed + os.sep)
+        for allowed in _ALLOWED_OUTPUT_DIRS
+    )
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = update.effective_chat.id
     text = update.message.text or ""
@@ -56,7 +77,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     # rather than leaving the owner with a bare filesystem path.
     for line in reply.splitlines():
         candidate = line.strip().strip(".,;:")
-        if candidate.endswith((".pdf", ".pptx")) and os.path.exists(candidate):
+        if (
+            candidate.endswith((".pdf", ".pptx"))
+            and _is_within_allowed_output_dir(candidate)
+            and os.path.exists(candidate)
+        ):
             with open(candidate, "rb") as fh:
                 await update.message.reply_document(document=fh)
 
