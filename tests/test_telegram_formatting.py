@@ -46,3 +46,18 @@ def test_lone_unpaired_asterisk_is_left_alone():
 def test_non_table_bullet_list_untouched():
     bullets = "- Maggi 70g: 100\n- Parle-G: 120"
     assert _telegram_safe_text(bullets) == bullets
+
+
+def test_html_entities_are_unescaped():
+    """A real transcript showed literal &#39;/&quot; as visible text in a
+    reply — this bot never sets an HTML parse_mode, so entities should
+    never survive to the owner as raw text regardless of where they
+    originated."""
+    raw = (
+        "I couldn&#39;t find &quot;salk&quot; or &quot;biscuit&quot;. "
+        "Did you mean Tata Salt 1kg or Parle-G?"
+    )
+    cleaned = _telegram_safe_text(raw)
+    assert "&#39;" not in cleaned
+    assert "&quot;" not in cleaned
+    assert "couldn't find \"salk\" or \"biscuit\"" in cleaned

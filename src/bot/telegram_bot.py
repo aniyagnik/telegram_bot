@@ -15,6 +15,7 @@ load_dotenv()  # must run before the project imports below — src.db.session
 # and others read os.environ at IMPORT time (e.g. DATABASE_URL), so .env has
 # to be loaded into the process environment first or those reads see nothing.
 
+import html
 import logging
 import os
 import re
@@ -53,7 +54,13 @@ def _telegram_safe_text(text: str) -> str:
             line = " — ".join(cells)
         lines.append(line)
     cleaned = "\n".join(lines)
-    return _BOLD_ITALIC_MARKERS.sub(r"\1", cleaned)
+    cleaned = _BOLD_ITALIC_MARKERS.sub(r"\1", cleaned)
+    # Defensive: a real transcript showed literal "&#39;"/"&quot;" as visible
+    # text in a reply. This bot never sets an HTML parse_mode, so there's no
+    # legitimate reason for HTML entities to reach the owner as-is — whatever
+    # produced them (a model quirk, an intermediate rendering step), this
+    # unescapes them back to plain characters before sending.
+    return html.unescape(cleaned)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("kirana_bot")
