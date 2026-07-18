@@ -20,6 +20,21 @@ class BillingError(Exception):
     pass
 
 
+def _validate_qty_for_unit(product: Product, qty: float) -> None:
+    """Packaged/countable products (packet, dozen, piece) can only be sold
+    in whole units — there's no such thing as half a packet of butter. A
+    real test session surfaced this as a genuine data-integrity bug: stock
+    for a packaged product had drifted to a fractional value (27.5 packets)
+    because nothing ever rejected a fractional quantity for a non-loose
+    product. Loose products (kg/g/litre/ml) are fine with fractions —
+    that's the whole point of selling by weight/volume."""
+    if not product.is_loose and qty != int(qty):
+        raise BillingError(
+            f"{product.name} is sold in whole {product.unit_type.value}s, not fractional amounts "
+            f"— {qty} isn't valid. Did you mean {int(qty)} or {int(qty) + 1}?"
+        )
+
+
 def start_bill(chat_id: int | None = None) -> dict:
     """chat_id is never supplied by the model — the tool schema for
     start_bill takes no parameters (see registry.py), so a chat can only
@@ -85,9 +100,11 @@ def add_item_to_bill(bill_id: int, sku: str, qty: float) -> dict:
         product = session.query(Product).filter_by(sku=sku).one_or_none()
         if product is None:
             raise BillingError(f"Unknown SKU '{sku}' — check get_stock first.")
+        _validate_qty_for_unit(product, qty)
 
         existing = next((i for i in bill.items if i.sku == sku), None)
         new_qty = (existing.qty if existing else 0) + qty
+        _validate_qty_for_unit(product, new_qty)
 
         if new_qty > product.stock_qty:
             raise BillingError(
@@ -136,6 +153,7 @@ def edit_item_qty(bill_id: int, sku: str, new_qty: float) -> dict:
         existing = next((i for i in bill.items if i.sku == sku), None)
         if product is None or existing is None:
             raise BillingError(f"'{sku}' is not on bill {bill_id}.")
+        _validate_qty_for_unit(product, new_qty)
         if new_qty > product.stock_qty:
             raise BillingError(f"Only {product.stock_qty} {product.unit_type.value} in stock.")
         tax = compute_line_tax(product.sell_price_paise, new_qty, product.gst_slab_percent)
