@@ -11,7 +11,7 @@ from src.db.session import get_session
 
 KNOWN_KEYS = {
     "default_payment_mode", "default_atta_sku", "shop_name", "shop_gstin",
-    "shop_address",
+    "shop_address", "auto_invoice_on_finalize",
 }
 
 

@@ -14,6 +14,7 @@ from google.genai import types
 
 from src.agent.system_prompt import SYSTEM_PROMPT
 from src.tools.billing import get_recoverable_draft
+from src.tools.preferences import get_preference
 from src.tools.registry import TOOLS, call_tool
 
 logger = logging.getLogger("kirana_bot.agent")
@@ -136,6 +137,7 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
     final_text_parts: list[str] = []
     generated_files: list[str] = []
     last_bill_id: int | None = None
+    just_finalized_bill_id: int | None = None
 
     for _ in range(MAX_TOOL_ITERATIONS):
         response = session.chat.send_message(current_message)
@@ -167,6 +169,8 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
                     generated_files.append(str(result))
                 if call.name in _BILL_TOUCHING_TOOLS and isinstance(result, dict) and "bill_id" in result:
                     last_bill_id = result["bill_id"]
+                    if call.name == "finalize_bill":
+                        just_finalized_bill_id = result["bill_id"]
                 tool_responses.append(
                     types.Part.from_function_response(name=call.name, response={"result": str(result)})
                 )
@@ -181,6 +185,23 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
         current_message = tool_responses
 
     text = "\n".join(final_text_parts) if final_text_parts else "(no reply generated)"
+
+    if just_finalized_bill_id is not None:
+        # Opt-in only — auto-generating (and writing to disk) an invoice
+        # for every single cash sale isn't clearly wanted by default (the
+        # assignment treats "invoice as PDF" as its own on-demand request),
+        # so this stays off unless the owner has explicitly turned it on
+        # via set_preference. Implemented here in code rather than as a
+        # prompt instruction — prompt-only reliability for "always do X
+        # after Y" has repeatedly proven insufficient in real testing.
+        auto_invoice = (get_preference("auto_invoice_on_finalize") or "").strip().lower() in ("true", "1", "yes", "on")
+        already_generated = any(f"invoice_{just_finalized_bill_id}.pdf" in f for f in generated_files)
+        if auto_invoice and not already_generated:
+            try:
+                path = call_tool("generate_invoice_pdf", {"bill_id": just_finalized_bill_id})
+                generated_files.append(str(path))
+            except Exception:
+                logger.exception("auto-invoice generation failed for bill_id=%s", just_finalized_bill_id)
 
     bill_snapshot = None
     if last_bill_id is not None:
