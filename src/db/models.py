@@ -64,6 +64,7 @@ class Bill(Base):
 
     id = Column(Integer, primary_key=True)
     status = Column(SAEnum(BillStatus), nullable=False, default=BillStatus.DRAFT)
+    chat_id = Column(Integer, nullable=True, index=True)  # Telegram chat this draft belongs to
     payment_mode = Column(String(16), nullable=True)  # cash / upi / card
     payment_ref = Column(String(128), nullable=True)
 

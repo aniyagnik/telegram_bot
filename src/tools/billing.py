@@ -7,21 +7,61 @@ operates on a DRAFT bill and its bill_items — building/editing a bill over
 several chat turns is just CRUD on draft rows, no stock effects, so an
 abandoned or edited draft never corrupts inventory.
 """
+from datetime import datetime, timedelta
+
 from src.db.models import Bill, BillItem, BillStatus, Product
 from src.db.session import get_session
 from src.tools.gst import compute_bill_tax, compute_line_tax
+
+RECOVERABLE_DRAFT_MAX_AGE = timedelta(hours=6)
 
 
 class BillingError(Exception):
     pass
 
 
-def start_bill() -> dict:
+def start_bill(chat_id: int | None = None) -> dict:
+    """chat_id is never supplied by the model — the tool schema for
+    start_bill takes no parameters (see registry.py), so a chat can only
+    ever see/recover its OWN drafts. It's injected here by the agent loop
+    from the session's own Telegram chat_id (see agent/loop.py), purely so
+    get_recoverable_draft() below can scope recovery correctly."""
     with get_session() as session:
-        bill = Bill(status=BillStatus.DRAFT)
+        bill = Bill(status=BillStatus.DRAFT, chat_id=chat_id)
         session.add(bill)
         session.flush()
         return {"bill_id": bill.id, "status": bill.status.value}
+
+
+def get_recoverable_draft(chat_id: int) -> dict | None:
+    """Used on ConversationSession startup (agent/loop.py) to recover from
+    an in-memory session loss — e.g. a container restart mid-bill, where
+    the model's own memory of the current bill_id is gone but the draft
+    row itself is still sitting in the DB untouched (drafts never touch
+    stock, so there's nothing unsafe about leaving one around).
+
+    Scoped two ways so this can't leak or resurrect stale state:
+      - chat_id: only ever looks at THIS chat's own drafts, never another
+        owner's — a chat can't accidentally take over someone else's
+        in-progress bill.
+      - age: ignores anything older than RECOVERABLE_DRAFT_MAX_AGE. A
+        draft from three days ago that the owner simply abandoned isn't
+        "the bill they were just working on" — recovering it anyway would
+        confuse the next session more than it'd help.
+    """
+    if chat_id is None:
+        return None
+    with get_session() as session:
+        cutoff = datetime.utcnow() - RECOVERABLE_DRAFT_MAX_AGE
+        bill = (
+            session.query(Bill)
+            .filter(Bill.chat_id == chat_id, Bill.status == BillStatus.DRAFT, Bill.created_at >= cutoff)
+            .order_by(Bill.created_at.desc())
+            .first()
+        )
+        if bill is None:
+            return None
+        return _preview(session, bill)
 
 
 def _get_draft_bill(session, bill_id: int) -> Bill:
