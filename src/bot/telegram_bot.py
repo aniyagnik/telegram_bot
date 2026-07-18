@@ -15,7 +15,7 @@ import os
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
-from src.agent.loop import ConversationSession, run_turn
+from src.agent.loop import ConversationSession, TurnResult, run_turn
 from src.db.session import init_db
 
 logging.basicConfig(level=logging.INFO)
@@ -66,26 +66,26 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     session = _get_session(chat_id)
 
     try:
-        reply = run_turn(session, text, telegram_update_id=str(update.update_id))
+        turn_result = run_turn(session, text, telegram_update_id=str(update.update_id))
     except Exception:
         logger.exception("agent turn failed for chat %s", chat_id)
-        reply = "Something went wrong on my end — please try that again."
+        turn_result = TurnResult(text="Something went wrong on my end — please try that again.")
 
-    # generate_invoice_pdf / generate_analysis_deck return an absolute file
-    # path as their tool result; the model tends to quote it back in its
-    # reply, so we scan for it and send the actual file as an attachment
-    # rather than leaving the owner with a bare filesystem path.
-    for line in reply.splitlines():
-        candidate = line.strip().strip(".,;:")
-        if (
-            candidate.endswith((".pdf", ".pptx"))
-            and _is_within_allowed_output_dir(candidate)
-            and os.path.exists(candidate)
-        ):
-            with open(candidate, "rb") as fh:
+    # generated_files comes straight from what generate_invoice_pdf /
+    # generate_analysis_deck actually returned during this turn (see
+    # agent/loop.py) — not re-derived by scanning the model's reply text
+    # for something that looks like a path. Scanning text was fragile: if
+    # the model paraphrased or reformatted the path at all when quoting it
+    # back, the file would silently fail to attach with no indication why.
+    # _is_within_allowed_output_dir stays as defense in depth regardless.
+    for path in turn_result.generated_files:
+        if _is_within_allowed_output_dir(path) and os.path.exists(path):
+            with open(path, "rb") as fh:
                 await update.message.reply_document(document=fh)
+        else:
+            logger.warning("generated file path failed the allowed-dir check, not sending: %s", path)
 
-    await update.message.reply_text(reply)
+    await update.message.reply_text(turn_result.text)
 
 
 def main() -> None:

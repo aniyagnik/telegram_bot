@@ -7,7 +7,7 @@ native chats + function-calling. See README for why we moved off the
 Anthropic API (free-tier API access wasn't usable) and picked this shape.
 """
 import logging
-import os
+from dataclasses import dataclass, field
 
 from google import genai
 from google.genai import types
@@ -20,6 +20,19 @@ logger = logging.getLogger("kirana_bot.agent")
 
 MODEL = "gemini-3.1-flash-lite"
 MAX_TOOL_ITERATIONS = 12  # circuit breaker against runaway tool-call loops
+
+# Tools whose successful result IS a generated file's path. Tracked directly
+# from the tool's own return value (see run_turn) rather than by scanning
+# the model's free-text reply for something that looks like a path — the
+# model may paraphrase or reformat a path when quoting it back, which would
+# make a text-scan silently miss the file (see TurnResult.generated_files).
+_FILE_GENERATING_TOOLS = {"generate_invoice_pdf", "generate_analysis_deck"}
+
+
+@dataclass
+class TurnResult:
+    text: str
+    generated_files: list[str] = field(default_factory=list)
 
 _client_instance: genai.Client | None = None
 
@@ -89,11 +102,13 @@ def _create_gemini_chat(chat_id: int | None, recover: bool):
     return _get_client().chats.create(model=MODEL, config=config)
 
 
-def run_turn(session: ConversationSession, owner_message: str, telegram_update_id: str) -> str:
+def run_turn(session: ConversationSession, owner_message: str, telegram_update_id: str) -> TurnResult:
     """Run one full agent turn for an incoming owner message, chaining as
-    many tool calls as the model needs, and return the final text reply."""
+    many tool calls as the model needs, and return the final text reply
+    plus any files it generated along the way."""
     current_message = f"[telegram_update_id={telegram_update_id}] {owner_message}"
     final_text_parts: list[str] = []
+    generated_files: list[str] = []
 
     for _ in range(MAX_TOOL_ITERATIONS):
         response = session.chat.send_message(current_message)
@@ -118,6 +133,11 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
                     args["chat_id"] = session.chat_id
                 logger.info("calling tool %s with args %s", call.name, args)
                 result = call_tool(call.name, args)
+                if call.name in _FILE_GENERATING_TOOLS:
+                    # result IS the file path (str) for these two tools —
+                    # captured directly from the source of truth, not
+                    # re-derived later by scanning the model's reply text.
+                    generated_files.append(str(result))
                 tool_responses.append(
                     types.Part.from_function_response(name=call.name, response={"result": str(result)})
                 )
@@ -131,4 +151,5 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
 
         current_message = tool_responses
 
-    return "\n".join(final_text_parts) if final_text_parts else "(no reply generated)"
+    text = "\n".join(final_text_parts) if final_text_parts else "(no reply generated)"
+    return TurnResult(text=text, generated_files=generated_files)
