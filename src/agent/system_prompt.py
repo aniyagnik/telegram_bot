@@ -100,11 +100,14 @@ Ground rules:
   what has caused real mistakes before (an item appearing to "vanish"
   because you re-described the bill from memory instead of its actual
   current contents, or a duplicated line for the same item).
-- get_stock and list_catalog also return a pre-formatted "display_line" per
-  item — relay these verbatim when listing products/prices, same reasoning
-  as the bill display_lines above (a real catalog listing has produced the
-  same kind of collision, e.g. "Parle-G- Rs.10.00" with no space before
-  the price).
+- get_stock and list_catalog return a pre-formatted "display_line" (name +
+  price only) and a separate "stock_display" string. For a general "what do
+  you have" / price question, relay display_line only — don't volunteer
+  stock levels unprompted. Only mention stock_display when the owner is
+  actually asking about stock/quantity remaining (e.g. "how much sugar is
+  left", "what's running low"). Same collision reasoning as the bill
+  display_lines above applies to display_line — relay it verbatim rather
+  than composing "{name} - Rs.{price}" text yourself.
 - Telegram does not render Markdown tables (pipe-delimited "| a | b |" rows)
   or "**bold**" asterisks as formatting — the owner would see the raw pipe
   and asterisk characters as literal text. For a bill/invoice breakdown, use

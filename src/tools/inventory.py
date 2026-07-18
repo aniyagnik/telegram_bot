@@ -151,10 +151,16 @@ def get_stock(query: str) -> list[dict]:
         # consistently, in code removes that failure mode entirely.
         for r in results:
             if r["pack_size_value"]:
-                stock_desc = f"{r['stock_qty']:g} packs of {r['pack_size_value']:g}{r['pack_size_unit']} in stock"
+                r["stock_display"] = f"{r['stock_qty']:g} packs of {r['pack_size_value']:g}{r['pack_size_unit']} in stock"
             else:
-                stock_desc = f"{r['stock_qty']:g} {r['unit_type']} in stock"
-            r["display_line"] = f"{r['name']} — Rs.{r['sell_price_rupees']:.2f} ({stock_desc})"
+                r["stock_display"] = f"{r['stock_qty']:g} {r['unit_type']} in stock"
+            # Price-only — a real test session flagged that a plain "what's
+            # available" question doesn't need stock counts volunteered
+            # unprompted (a customer/owner asking what's available wants
+            # names and prices, not inventory levels). stock_display above
+            # is still available as its own field for when stock/quantity
+            # actually IS the question (see system_prompt.py).
+            r["display_line"] = f"{r['name']} — Rs.{r['sell_price_rupees']:.2f}"
         return results
 
 
