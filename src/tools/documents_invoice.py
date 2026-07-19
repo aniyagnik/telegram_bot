@@ -40,8 +40,15 @@ def generate_invoice_pdf(bill_id: int, output_dir: str | None = None) -> str:
 
         prefs = get_preferences()
         shop_name = prefs.get("shop_name", "Kirana Store")
-        gstin = prefs.get("shop_gstin", "—")
-        address = prefs.get("shop_address", "")
+        gstin = prefs.get("shop_gstin")
+        address = prefs.get("shop_address")
+        # A bare "—" on an actual tax invoice reads as something broke, not
+        # as "please configure this" — a real test session flagged exactly
+        # that confusion. GSTIN genuinely is optional for small unregistered
+        # shops (below the GST registration threshold), so this doesn't
+        # block invoice generation — it just says plainly what's missing
+        # instead of leaving an unexplained blank/dash.
+        gstin_line = f"GSTIN: {gstin}" if gstin else "GSTIN: not provided (set one via a shop preference)"
 
         path = os.path.join(output_dir, f"invoice_{bill_id}.pdf")
         styles = getSampleStyleSheet()
@@ -50,8 +57,8 @@ def generate_invoice_pdf(bill_id: int, output_dir: str | None = None) -> str:
         doc = SimpleDocTemplate(path, pagesize=A5, topMargin=14 * mm, bottomMargin=14 * mm)
         story = [
             Paragraph(shop_name, title_style),
-            Paragraph(address, styles["Normal"]),
-            Paragraph(f"GSTIN: {gstin}", styles["Normal"]),
+            *([Paragraph(address, styles["Normal"])] if address else []),
+            Paragraph(gstin_line, styles["Normal"]),
             Spacer(1, 8),
             Paragraph(f"Tax Invoice — Bill #{bill.id}", styles["Heading2"]),
             Paragraph(f"Date: {bill.finalized_at.strftime('%d %b %Y, %I:%M %p')}", styles["Normal"]),
