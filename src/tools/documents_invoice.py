@@ -7,6 +7,7 @@ rendering — see the pdf skill's guidance on avoiding unsupported glyphs.
 """
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
@@ -55,13 +56,18 @@ def generate_invoice_pdf(bill_id: int, output_dir: str | None = None) -> str:
         title_style = ParagraphStyle("ShopTitle", parent=styles["Title"], fontSize=16)
 
         doc = SimpleDocTemplate(path, pagesize=A5, topMargin=14 * mm, bottomMargin=14 * mm)
+        IST = ZoneInfo("Asia/Kolkata")
+        UTC = ZoneInfo("UTC")
+
+        finalized_ist = bill.finalized_at.replace(tzinfo=UTC).astimezone(IST)
+
         story = [
             Paragraph(shop_name, title_style),
             *([Paragraph(address, styles["Normal"])] if address else []),
             Paragraph(gstin_line, styles["Normal"]),
             Spacer(1, 8),
             Paragraph(f"Tax Invoice — Bill #{bill.id}", styles["Heading2"]),
-            Paragraph(f"Date: {bill.finalized_at.strftime('%d %b %Y, %I:%M %p')}", styles["Normal"]),
+            Paragraph(f"Date: {finalized_ist.strftime('%d %b %Y, %I:%M %p')}", styles["Normal"]),
             Paragraph(f"Payment: {bill.payment_mode.upper()}"
                       + (f" (ref: {bill.payment_ref})" if bill.payment_ref else ""), styles["Normal"]),
             Spacer(1, 10),
