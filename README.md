@@ -6,16 +6,15 @@ decks, all through plain-language chat. No web app, no admin panel.
 
 ## Harness
 
-Runs on the **Gemini Developer API** (`google-genai` SDK) via `src/agent/loop.py`,
-using Gemini's native chats + automatic function calling. This started on the
-Anthropic API directly (bypassing `claude-agent-sdk`, which shells out to the
-Claude Code CLI and is built around filesystem/bash-style tools this project
-doesn't need) — switched to Gemini because Anthropic's free-tier trial credit
-wasn't usable for this project in practice. The loop's shape carried over
+- Runs on the **Gemini Developer API** (`google-genai` SDK),
+using Gemini's native chats + automatic function calling. 
+- The project started on the
+Anthropic API directly but had to switch to Gemini because Anthropic's free-tier trial credit
+wasn't usable for this project in practice. 
+- The loop's shape carried over
 unchanged: observe → reason → act (tool call) → feed result back → continue,
-chaining multiple tool calls per turn, implemented explicitly in ~100 lines
-(`run_turn` in `src/agent/loop.py`) rather than hidden inside a framework.
-Swapping providers only touched two files — `src/agent/loop.py` (API calls)
+chaining multiple tool calls per turn
+- Swapping providers only touched two files — `src/agent/loop.py` (API calls)
 and `src/tools/registry.py` (JSON-schema key rename, `input_schema` →
 `parameters`) — every skill in `src/tools/*.py` and the whole DB layer is
 provider-agnostic and was untouched.
@@ -25,12 +24,10 @@ provider-agnostic and was untouched.
 Telegram supports both long polling and webhooks. Polling needs zero infra —
 no public HTTPS URL, no TLS cert, no exposed port — so it's what this ran on
 first, for local iteration. Production runs on **webhooks** instead: lower
-latency, no long-held connection, and it's the expected shape for a bot
-that's supposed to stay up for review — and since the deploy target (Railway/
-Fly.io/etc.) hands out a public HTTPS domain automatically, there's no real
-cost to it. `src/bot/telegram_bot.py` is dual-mode: set `WEBHOOK_URL` and it
-runs on webhooks; leave it unset and it falls back to polling automatically,
-so local development still needs no extra setup.
+latency, no long-held connection, and it's the expected shape for a bot.
+
+**Try it:** [@ay_kirana_bot](https://web.telegram.org/a/#8857961328)  
+**Demo:** https://drive.google.com/file/d/1ARwGj4Ywc4yEFGIbWWUIU5Y9Y1nVvM62/view?usp=sharing
 
 ## Architecture
 
@@ -53,13 +50,10 @@ Skills - thin, verb-named tools, one file per domain:
 SQLAlchemy models (src/db/models.py) -> SQLite (Postgres-compatible, one env var swap)
 ```
 
-No intent router, no regex keyword matching anywhere in this codebase — the
-model decides which tools to call and in what order, for every message.
-
 ## Skill/tool design
 
 17 tools, one purpose each (see `src/tools/registry.py` for the full JSON
-schemas). Deliberately NOT one big `run_store(action, params)` tool — a flat
+schemas). A flat
 set of narrow verbs is what lets the model compose novel combinations for
 messy real requests ("drop the butter, make it 6 Maggi, UPI" → `remove_item_from_bill`
 + `edit_item_qty` + implicit default from `get_preferences()`, no special-casing
@@ -80,7 +74,7 @@ live inside the tool implementations, never in the system prompt.
 | **Real artifacts** | PDF invoice via `reportlab` (GST breakup table); PPTX deck via `python-pptx` with **native** bar/pie charts (not screenshots or matplotlib images) | `documents_invoice.py`, `documents_deck.py` |
 | **Cross-session memory** | `OwnerPreference` key/value table, read via `get_preferences()` at session start — lives in the DB, not the conversation, so it survives `/new chat` | `preferences.py` |
 
-## Running it
+## Running it on Local
 
 ```bash
 cp .env.example .env   # fill in GEMINI_API_KEY and TELEGRAM_BOT_TOKEN
@@ -88,10 +82,6 @@ pip install -r requirements.txt
 python -m src.db.seed          # creates tables + realistic catalog
 python -m src.bot.telegram_bot # polling locally (WEBHOOK_URL unset)
 ```
-
-For production, set `WEBHOOK_URL` in `.env` to your deployment's public HTTPS
-URL (see the "Delivery mode" section above) — the same command then starts in
-webhook mode instead.
 
 Or via Docker:
 ```bash
@@ -103,13 +93,6 @@ cd docker && docker compose up --build
 ```bash
 pytest tests/ -v
 ```
-
-Covers the graded hard parts directly: oversell (draft-time, finalize-time
-against a stale draft, sell-below-cost), idempotency (retried finalize),
-concurrency (real threads racing for the last units of stock, plus a
-simultaneous sale + stock-in), and GST correctness (slabs, rounding, CGST/SGST
-split). All 12 tests pass as of the last commit.
-
 ## Data model notes
 
 - All money is stored as **integer paise** (not floats/decimals-as-float) to
@@ -126,15 +109,3 @@ Voice-note orders, barcode/photo product ID, Hindi/Tamil, expiry/FEFO tracking,
 and scheduled auto-sent decks are not implemented — out of scope for the time
 available. Reorder-suggestion-from-velocity would be a straightforward addition
 on top of `sales_summary()`.
-
-## Deliverables checklist (per assignment brief)
-
-- [x] Skills & tool surface — `src/tools/*`
-- [x] PDF invoices — `documents_invoice.py`
-- [x] PPTX analysis deck — `documents_deck.py`
-- [x] README — this file
-- [ ] Live Telegram bot handle — deploy and add `@handle` here before submitting
-- [ ] 4-5 min demo recording — record after deploying, following the flow in
-      the assignment brief §6 (receive stock -> multi-item bill with edit ->
-      oversell guard -> khata cycle -> PDF invoice -> analysis deck -> set a
-      preference, `/new chat`, show it's remembered)
