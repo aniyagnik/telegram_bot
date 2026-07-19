@@ -92,9 +92,21 @@ def _summary_slide(prs, summary):
     slide = _blank_slide(prs)
     _title_box(slide, "Overview")
 
+    credit_rupees = summary["by_payment_mode_rupees"].get("credit", 0)
+
     rows = [
         ("Bills finalized", str(summary["bill_count"])),
         ("Revenue (incl. GST)", f"Rs. {summary['total_revenue_rupees']:,.2f}"),
+    ]
+    if credit_rupees:
+        # Revenue above includes credit (khata) sales — a sale is real
+        # revenue and real GST liability the moment goods leave the shop,
+        # whether or not the customer has paid yet. This line exists so
+        # that figure isn't mistaken for cash actually collected: it
+        # breaks out how much of it is still sitting as an uncollected
+        # khata balance rather than cash/UPI/card in hand.
+        rows.append(("  of which: on credit (khata, uncollected)", f"Rs. {credit_rupees:,.2f}"))
+    rows += [
         ("CGST collected", f"Rs. {summary['cgst_rupees']:,.2f}"),
         ("SGST collected", f"Rs. {summary['sgst_rupees']:,.2f}"),
     ]
@@ -109,11 +121,20 @@ def _summary_slide(prs, summary):
         table.cell(r, 1).text = value
         table.cell(r, 1).text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT
     _style_table_body(table, len(rows) + 1, 2)
-    # Emphasize the headline revenue figure.
+    # Emphasize the headline revenue figure (always row 2 — "of which"
+    # is appended after it, never inserted before).
     for p in table.cell(2, 1).text_frame.paragraphs:
         p.font.bold = True
         p.font.size = Pt(16)
         p.font.color.rgb = NAVY
+    if credit_rupees:
+        # De-emphasize the "of which" sub-line: smaller, italic, muted —
+        # visually subordinate to the headline revenue figure above it.
+        for c in (0, 1):
+            for p in table.cell(3, c).text_frame.paragraphs:
+                p.font.italic = True
+                p.font.size = Pt(12)
+                p.font.color.rgb = RGBColor(0x77, 0x77, 0x77)
 
 
 def _top_items_chart_slide(prs, summary):
