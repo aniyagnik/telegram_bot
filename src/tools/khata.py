@@ -74,3 +74,22 @@ def get_khata_balance(customer_name: str) -> dict:
         if account is None:
             return {"customer_name": name, "balance_rupees": 0.0, "account_exists": False}
         return {"customer_name": name, "balance_rupees": account.balance_paise / 100, "account_exists": True}
+
+
+def list_khata_accounts() -> list[dict]:
+    """Every khata account and its current balance, in one real DB query.
+
+    Without this, 'list all credits' / 'how many credits are set' could
+    only ever be answered by the model recalling which customers it
+    happened to create earlier IN THE SAME conversation — which works by
+    coincidence when everything happened in one chat, and silently fails
+    (or hallucinates) in a fresh session, after a restart, or if another
+    chat created some of those accounts. This is a real query against
+    khata_accounts, so the answer is always correct regardless of how or
+    when each account was created."""
+    with get_session() as session:
+        accounts = session.query(KhataAccount).order_by(KhataAccount.balance_paise.desc()).all()
+        return [
+            {"customer_name": a.customer_name, "balance_rupees": a.balance_paise / 100}
+            for a in accounts
+        ]

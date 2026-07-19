@@ -101,6 +101,11 @@ TOOLS = [
         }, "required": ["customer_name", "amount_rupees"]},
     },
     {
+        "name": "list_khata_accounts",
+        "description": "List every customer's khata (credit) account and their current balance, sorted highest balance first. Use for 'list all credits', 'how many credits are set', 'who owes money' — anything asking for ALL accounts rather than one specific customer.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "get_khata_balance",
         "description": "Get a customer's current khata balance.",
         "parameters": {"type": "object", "properties": {"customer_name": {"type": "string"}}, "required": ["customer_name"]},
@@ -153,6 +158,7 @@ _IMPLEMENTATIONS = {
     "charge_khata": khata.charge_khata,
     "settle_khata": khata.settle_khata,
     "get_khata_balance": khata.get_khata_balance,
+    "list_khata_accounts": khata.list_khata_accounts,
     "close_day": lambda **kw: analytics.close_day(
         __import__("datetime").date.fromisoformat(kw["date"]) if kw.get("date") else None
     ),
