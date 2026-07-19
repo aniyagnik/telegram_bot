@@ -48,12 +48,13 @@ def test_deck_khata_slide_handles_no_accounts(isolated_db, tmp_path):
     assert "No customers currently have an outstanding khata balance." in text
 
 
-def test_deck_opens_cleanly_and_has_six_slides(isolated_db, tmp_path):
+def test_deck_opens_cleanly_and_has_seven_slides(isolated_db, tmp_path):
     """A basic structural sanity check that doesn't need any external
     tooling: the file must at least open as valid OOXML via python-pptx
-    and contain the expected slide count."""
+    and contain the expected slide count (title, overview, top items,
+    payment mode, individual purchases, khata, stock health)."""
     from src.tools.documents_deck import generate_analysis_deck
     path = generate_analysis_deck(date.today(), date.today(), output_dir=str(tmp_path))
 
     prs = Presentation(path)
-    assert len(prs.slides) == 6
+    assert len(prs.slides) == 7

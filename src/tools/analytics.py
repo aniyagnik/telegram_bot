@@ -105,6 +105,39 @@ def sales_summary(start_date: date, end_date: date) -> dict:
         }
 
 
+def list_bills(start_date: date, end_date: date) -> list[dict]:
+    """Every individual finalized bill in [start_date, end_date] inclusive,
+    newest first — line-level detail for callers (like the analysis deck's
+    per-purchase slide) that need each transaction, not just the aggregated
+    totals sales_summary() returns."""
+    start_dt, _ = _day_bounds(start_date)
+    _, end_dt = _day_bounds(end_date)
+
+    with get_session() as session:
+        bills = session.query(Bill).filter(
+            Bill.status == BillStatus.FINALIZED,
+            Bill.finalized_at >= start_dt,
+            Bill.finalized_at < end_dt,
+        ).order_by(Bill.finalized_at.desc()).all()
+
+        return [
+            {
+                "id": bill.id,
+                # finalized_at is stored naive-UTC (see _day_bounds above) —
+                # attach UTC explicitly before converting so the owner sees
+                # the shop's actual IST wall-clock time, not the raw UTC one.
+                "finalized_at_ist": bill.finalized_at.replace(tzinfo=UTC).astimezone(IST),
+                "payment_mode": bill.payment_mode or "unknown",
+                "items": [
+                    {"name": item.name_snapshot, "qty": item.qty}
+                    for item in bill.items
+                ],
+                "total_rupees": bill.total_paise / 100,
+            }
+            for bill in bills
+        ]
+
+
 def close_day(day: date | None = None) -> dict:
     """'today's sales?' / 'close the day' — same aggregation, single-day
     window, framed as an end-of-day report."""

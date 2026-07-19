@@ -15,7 +15,7 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
-from src.tools.analytics import sales_summary
+from src.tools.analytics import list_bills, sales_summary
 from src.tools.inventory import get_low_stock
 from src.tools.khata import list_khata_accounts
 from src.tools.preferences import get_preferences
@@ -157,11 +157,75 @@ def _payment_mode_chart_slide(prs, summary):
     chart.legend.include_in_layout = False
     plot = chart.plots[0]
     plot.has_data_labels = True
+    # Bug fix: number_format alone only controls how a label's *value* is
+    # formatted — it doesn't make the label show a percentage share. Without
+    # show_percentage (and show_value=False), each slice was labelled with
+    # its raw revenue run through a percent format, e.g. Rs. 5,000 rendered
+    # as "500000.0%" instead of an actual share of the pie. show_percentage
+    # tells PowerPoint to compute value / total itself; number_format then
+    # controls how that computed share is displayed.
+    plot.data_labels.show_percentage = True
+    plot.data_labels.show_value = False
     plot.data_labels.number_format = '0.0%'
     plot.data_labels.number_format_is_linked = False
     for i, point in enumerate(plot.series[0].points):
         point.format.fill.solid()
         point.format.fill.fore_color.rgb = _PIE_PALETTE[i % len(_PIE_PALETTE)]
+
+
+_MAX_PURCHASE_ROWS = 15
+
+
+def _format_items(items):
+    return ", ".join(f"{i['name']} x{i['qty']:g}" for i in items)
+
+
+def _individual_purchases_slide(prs, bills):
+    """Line-level list of each finalized bill in the range — previously the
+    deck only ever showed aggregated totals (Overview, top items, payment
+    split), with no slide letting the owner see the actual individual
+    purchases behind those numbers."""
+    slide = _blank_slide(prs)
+    _title_box(slide, "Individual Purchases")
+
+    if not bills:
+        box = slide.shapes.add_textbox(Inches(0.6), Inches(1.5), Inches(8), Inches(1))
+        box.text_frame.text = "No finalized purchases in this date range."
+        return
+
+    shown = bills[:_MAX_PURCHASE_ROWS]
+    rows = len(shown) + 1
+    table_shape = slide.shapes.add_table(
+        rows, 4, Inches(0.4), Inches(1.2), Inches(9.2), Inches(min(3.9, 0.35 * rows)),
+    )
+    table = table_shape.table
+    table.columns[0].width = Inches(1.5)
+    table.columns[1].width = Inches(5.0)
+    table.columns[2].width = Inches(1.3)
+    table.columns[3].width = Inches(1.4)
+    table.cell(0, 0).text = "Time"
+    table.cell(0, 1).text = "Items"
+    table.cell(0, 2).text = "Payment"
+    table.cell(0, 3).text = "Total"
+    _style_table_header(table, 4)
+    for r, bill in enumerate(shown, start=1):
+        table.cell(r, 0).text = bill["finalized_at_ist"].strftime("%d %b %H:%M")
+        table.cell(r, 1).text = _format_items(bill["items"])
+        table.cell(r, 2).text = bill["payment_mode"]
+        table.cell(r, 3).text = f"Rs. {bill['total_rupees']:,.2f}"
+        table.cell(r, 3).text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT
+    _style_table_body(table, rows, 4)
+    for r in range(1, rows):
+        for c in range(4):
+            table.cell(r, c).text_frame.paragraphs[0].font.size = Pt(11)
+
+    if len(bills) > _MAX_PURCHASE_ROWS:
+        note = slide.shapes.add_textbox(Inches(0.4), Inches(5.15), Inches(9), Inches(0.4))
+        note.text_frame.text = (
+            f"Showing most recent {_MAX_PURCHASE_ROWS} of {len(bills)} purchases."
+        )
+        note.text_frame.paragraphs[0].font.size = Pt(11)
+        note.text_frame.paragraphs[0].font.color.rgb = DARK_TEXT
 
 
 def _khata_slide(prs):
@@ -227,6 +291,7 @@ def generate_analysis_deck(start_date: date, end_date: date, output_dir: str | N
     os.makedirs(output_dir, exist_ok=True)
 
     summary = sales_summary(start_date, end_date)
+    bills = list_bills(start_date, end_date)
     shop_name = get_preferences().get("shop_name", "Kirana Store")
 
     prs = Presentation()
@@ -237,6 +302,7 @@ def generate_analysis_deck(start_date: date, end_date: date, output_dir: str | N
     _summary_slide(prs, summary)
     _top_items_chart_slide(prs, summary)
     _payment_mode_chart_slide(prs, summary)
+    _individual_purchases_slide(prs, bills)
     _khata_slide(prs)
     _stock_health_slide(prs)
 
