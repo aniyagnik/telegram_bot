@@ -77,17 +77,18 @@ TOOLS = [
     },
     {
         "name": "finalize_bill",
-        "description": "Finalize a draft bill: atomically decrements stock, computes final GST breakup, and locks in payment. ALWAYS pass idempotency_key (use the incoming Telegram update id) so a redelivered message can't double-bill.",
+        "description": "Finalize a draft bill: atomically decrements stock, computes final GST breakup, and locks in payment. payment_mode='credit' finalizes it as a real sale given on credit (khata) — pass customer_name in that case, and finalize_bill will decrement stock, compute GST, and charge the total to that customer's khata (linked to this bill) automatically, all in one call. Don't call charge_khata separately for a bill finalized this way — that would double-charge them. ALWAYS pass idempotency_key (use the incoming Telegram update id) so a redelivered message can't double-bill.",
         "parameters": {"type": "object", "properties": {
             "bill_id": {"type": "integer"},
-            "payment_mode": {"type": "string", "enum": ["cash", "upi", "card"]},
+            "payment_mode": {"type": "string", "enum": ["cash", "upi", "card", "credit"]},
             "payment_ref": {"type": "string"},
+            "customer_name": {"type": "string", "description": "Required when payment_mode is 'credit' — the khata customer this sale is charged to."},
             "idempotency_key": {"type": "string"},
         }, "required": ["bill_id", "payment_mode", "idempotency_key"]},
     },
     {
         "name": "charge_khata",
-        "description": "Put an amount on a customer's credit tab (khata). Creates the account if it doesn't exist.",
+        "description": "Put an amount directly on a customer's credit tab (khata) as a standalone entry NOT tied to any specific bill — e.g. a manual balance adjustment or an unpriced favor. For an actual sale of priced item(s) given on credit, use finalize_bill with payment_mode='credit' instead: it decrements stock, computes GST, and links the khata charge to that bill for you. Creates the khata account if it doesn't exist.",
         "parameters": {"type": "object", "properties": {
             "customer_name": {"type": "string"}, "amount_rupees": {"type": "number"},
             "ref_bill_id": {"type": "integer"}, "note": {"type": "string"},
@@ -112,7 +113,7 @@ TOOLS = [
     },
     {
         "name": "close_day",
-        "description": "End-of-day report: total sales, tax collected, cash vs UPI vs card, top items, for a given date (default today).",
+        "description": "End-of-day report: total sales, tax collected, cash vs UPI vs card vs credit, top items, for a given date (default today).",
         "parameters": {"type": "object", "properties": {"date": {"type": "string", "description": "ISO date, defaults to today"}}},
     },
     {

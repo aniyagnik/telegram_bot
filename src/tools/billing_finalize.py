@@ -22,19 +22,37 @@ finalize_bill is where every "hard part" in the brief converges:
     UNIQUE constraint on idempotency_key. A retried finalize for the same
     key hits the unique constraint / finds the already-finalized bill and
     returns the CACHED result instead of re-running the decrement.
+
+  - Credit sales: payment_mode="credit" is a real, first-class sale, not a
+    bare balance note. It still decrements stock and computes GST like any
+    other bill, and additionally charges the amount to customer_name's
+    khata account (linked via ref_bill_id) once the sale itself has
+    committed. Previously, "give item to customer on credit" had no
+    supported path through finalize_bill at all, so the only option was to
+    price a bill, abandon it unfinalized, and charge khata for the total
+    by hand — which left stock un-decremented and the sale invisible to
+    sales_summary/the analysis deck, and left an abandoned draft bill that
+    could resurface via get_recoverable_draft() and get merged into a
+    LATER, unrelated bill in the same chat.
 """
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models import Bill, BillStatus, Product, StockLedgerEntry
 from src.db.session import get_session
+from src.tools import khata
 from src.tools.billing import BillingError, _get_draft_bill, _preview
 
 
 def finalize_bill(bill_id: int, payment_mode: str, payment_ref: str | None = None,
-                   idempotency_key: str | None = None) -> dict:
-    if payment_mode not in ("cash", "upi", "card"):
-        raise BillingError("payment_mode must be cash, upi, or card.")
+                   customer_name: str | None = None, idempotency_key: str | None = None) -> dict:
+    if payment_mode not in ("cash", "upi", "card", "credit"):
+        raise BillingError("payment_mode must be cash, upi, card, or credit.")
+    if payment_mode == "credit" and not (customer_name and customer_name.strip()):
+        raise BillingError(
+            "customer_name is required to finalize a bill on credit (khata) — "
+            "who is this being charged to?"
+        )
 
     with get_session() as session:
         # --- idempotency: has this exact update already been processed? ---
@@ -100,4 +118,25 @@ def finalize_bill(bill_id: int, payment_mode: str, payment_ref: str | None = Non
                 winner = s2.query(Bill).filter_by(idempotency_key=idempotency_key).one()
                 return {**_preview(s2, winner), "idempotent_replay": True}
 
-        return {**preview, "status": "finalized", "idempotent_replay": False}
+        # Captured as a plain value (not the ORM object) for use after this
+        # `with` block exits below — bill will be detached once the session
+        # closes, and expire_on_commit would force a re-query on any
+        # attribute access at that point.
+        finalized_bill_id = bill.id
+
+    # Charging khata is done in its OWN session/transaction (charge_khata
+    # opens one internally), so it must happen AFTER the `with` block above
+    # has committed and released its write lock — calling it from inside
+    # that still-open transaction would have this same thread/connection
+    # waiting on a lock it is itself still holding (a self-deadlock under
+    # SQLite, surfacing as a "database is locked" timeout). This point is
+    # only reached on a genuine first-time finalize: both idempotent-replay
+    # paths above already returned, so a retried/redelivered call can never
+    # charge khata twice for the same bill.
+    if payment_mode == "credit":
+        khata.charge_khata(
+            customer_name, preview["total_rupees"], ref_bill_id=finalized_bill_id,
+            note=f"Credit sale — bill #{finalized_bill_id}",
+        )
+
+    return {**preview, "status": "finalized", "idempotent_replay": False}

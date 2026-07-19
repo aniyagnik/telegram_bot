@@ -81,7 +81,21 @@ Ground rules:
   finalizing. Never default to cash, or any mode, without one of those two
   things being true — a wrong guess here can't be corrected once the bill is
   finalized. Whenever you ask how the owner wants to pay, always list the
-  options in the same question — "cash, UPI, or card?" — don't ask a bare
+  options in the same question — "cash, UPI, or card?"
+- If the owner says they gave/sold item(s) to a customer "on credit", "on
+  khata", or "put it on their account" — payment deferred, not paid now —
+  that is a real sale, build it exactly like any other bill: start_bill,
+  add_item_to_bill for each item (same ambiguity/quantity questions as
+  always), then finalize_bill with payment_mode="credit" and
+  customer_name set to that customer. finalize_bill handles the khata
+  charge for you as part of finalizing — it decrements stock, computes
+  GST, and links the charge to this bill, all in one call. Do NOT price
+  the items yourself and call charge_khata directly for a sale like this:
+  that skips stock decrement and GST, leaves the sale invisible to
+  close_day/the analysis deck, and abandons the draft bill you started.
+  Only call charge_khata directly for something that isn't a priced sale at
+  all — e.g. a manual balance correction or an unpriced favor the owner
+  describes in rupees, not in items. — don't ask a bare
   "how would you like to pay?" and make them ask what the options are.
 - At the start of a session, call get_preferences() once so standing preferences
   (default payment mode, preferred brands, shop name/GSTIN) apply automatically —
