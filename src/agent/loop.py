@@ -186,8 +186,24 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
                     last_bill_id = result["bill_id"]
                     if call.name == "finalize_bill":
                         just_finalized_bill_id = result["bill_id"]
+
+                result_str = str(result)
+                if call.name == "get_stock" and isinstance(result, list) and len(result) > 1:
+                    # A system-prompt rule alone has not been reliable
+                    # enough here in real testing — the model has still
+                    # intermittently picked one match and added it without
+                    # asking. Appending the warning directly onto THIS
+                    # tool's result, at the exact moment the model is
+                    # deciding what to do next, is a stronger signal than
+                    # one more general rule buried in a much longer system
+                    # prompt.
+                    result_str += (
+                        f"\n\n[SYSTEM: {len(result)} different products matched this query. "
+                        f"This is ambiguous — you MUST ask the owner which one they mean before "
+                        f"calling add_item_to_bill. Do not pick one yourself.]"
+                    )
                 tool_responses.append(
-                    types.Part.from_function_response(name=call.name, response={"result": str(result)})
+                    types.Part.from_function_response(name=call.name, response={"result": result_str})
                 )
             except Exception as exc:  # noqa: BLE001 — any tool failure (BillingError,
                 # KhataError, ...) must be relayed to the model as a function
