@@ -33,6 +33,34 @@ def _day_bounds(day: date) -> tuple[datetime, datetime]:
     return start_ist.astimezone(UTC).replace(tzinfo=None), end_ist.astimezone(UTC).replace(tzinfo=None)
 
 
+def resolve_date_range(range_keyword: str) -> tuple[date, date]:
+    """Deterministic date-range resolution for common relative terms, so
+    the model never has to compute "this week" or "today" via its own date
+    arithmetic — a real test session showed that going wrong by over a
+    year and a half (the model had no grounding for the current date at
+    all and produced a wildly incorrect guess for 'this week'). Every
+    range here is anchored to _today_ist(), the actual current date read
+    from the system clock, never anything the model supplies itself."""
+    today = _today_ist()
+    keyword = range_keyword.strip().lower()
+    if keyword == "today":
+        return today, today
+    if keyword == "yesterday":
+        y = today - timedelta(days=1)
+        return y, y
+    if keyword == "this_week":
+        start = today - timedelta(days=today.weekday())  # Monday of this week
+        return start, today
+    if keyword == "last_7_days":
+        return today - timedelta(days=6), today
+    if keyword == "this_month":
+        return today.replace(day=1), today
+    raise ValueError(
+        f"Unknown range '{range_keyword}' — use today/yesterday/this_week/last_7_days/this_month, "
+        f"or pass explicit start_date/end_date for a custom range."
+    )
+
+
 def sales_summary(start_date: date, end_date: date) -> dict:
     """Aggregate finalized bills in [start_date, end_date] inclusive."""
     start_dt, _ = _day_bounds(start_date)

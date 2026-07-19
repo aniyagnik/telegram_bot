@@ -117,11 +117,13 @@ TOOLS = [
     },
     {
         "name": "generate_analysis_deck",
-        "description": "Generate a PPTX sales analysis deck with charts for a date range.",
+        "description": "Generate a PPTX sales analysis deck with charts for a date range. Prefer 'range' for anything relative ('this week', 'today', 'this month') — it's resolved from the actual current date in code, so you don't need to compute exact dates yourself. Only use start_date/end_date for a range the owner names with EXACT dates.",
         "parameters": {"type": "object", "properties": {
-            "start_date": {"type": "string", "description": "ISO date"},
-            "end_date": {"type": "string", "description": "ISO date"},
-        }, "required": ["start_date", "end_date"]},
+            "range": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_7_days", "this_month"],
+                      "description": "Use this for any relative time period the owner names."},
+            "start_date": {"type": "string", "description": "ISO date — only for an explicit custom range, ignored if 'range' is set"},
+            "end_date": {"type": "string", "description": "ISO date — only for an explicit custom range, ignored if 'range' is set"},
+        }},
     },
     {
         "name": "get_preferences",
@@ -155,9 +157,15 @@ _IMPLEMENTATIONS = {
         __import__("datetime").date.fromisoformat(kw["date"]) if kw.get("date") else None
     ),
     "generate_invoice_pdf": documents_invoice.generate_invoice_pdf,
-    "generate_analysis_deck": lambda start_date, end_date: documents_deck.generate_analysis_deck(
-        __import__("datetime").date.fromisoformat(start_date),
-        __import__("datetime").date.fromisoformat(end_date),
+    "generate_analysis_deck": lambda **kw: documents_deck.generate_analysis_deck(
+        *(
+            analytics.resolve_date_range(kw["range"])
+            if kw.get("range")
+            else (
+                __import__("datetime").date.fromisoformat(kw["start_date"]),
+                __import__("datetime").date.fromisoformat(kw["end_date"]),
+            )
+        )
     ),
     "get_preferences": preferences.get_preferences,
     "set_preference": preferences.set_preference,

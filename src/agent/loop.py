@@ -8,6 +8,8 @@ Anthropic API (free-tier API access wasn't usable) and picked this shape.
 """
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from google import genai
 from google.genai import types
@@ -21,6 +23,7 @@ logger = logging.getLogger("kirana_bot.agent")
 
 MODEL = "gemini-3.1-flash-lite"
 MAX_TOOL_ITERATIONS = 12  # circuit breaker against runaway tool-call loops
+IST = ZoneInfo("Asia/Kolkata")
 
 # Tools whose successful result IS a generated file's path. Tracked directly
 # from the tool's own return value (see run_turn) rather than by scanning
@@ -133,7 +136,19 @@ def run_turn(session: ConversationSession, owner_message: str, telegram_update_i
     """Run one full agent turn for an incoming owner message, chaining as
     many tool calls as the model needs, and return the final text reply
     plus any files it generated along the way."""
-    current_message = f"[telegram_update_id={telegram_update_id}] {owner_message}"
+    # The model has no innate clock — a real test session showed it guessing
+    # "this week" was January 2025, over a year and a half off the actual
+    # date, and only got corrected once the owner explicitly told it what
+    # today's date was. Grounding this every turn (not just once at session
+    # start, which would go stale across a long-running conversation or one
+    # that crosses midnight) removes the guessing entirely for any
+    # date-relative request ("today's sales", "this week's deck", etc.).
+    now_ist = datetime.now(IST)
+    current_message = (
+        f"[telegram_update_id={telegram_update_id}] "
+        f"[current_date={now_ist.strftime('%Y-%m-%d')} ({now_ist.strftime('%A')}), IST] "
+        f"{owner_message}"
+    )
     final_text_parts: list[str] = []
     generated_files: list[str] = []
     last_bill_id: int | None = None
